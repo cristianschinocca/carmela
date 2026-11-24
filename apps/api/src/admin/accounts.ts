@@ -4,6 +4,8 @@ import { centralDb } from "@mistro/db/central";
 import { menuSlugBase, menuSlugWithSuffix } from "./menuSlug.js";
 import { config } from "../config.js";
 import { isTrustedAdminOrigin } from "./origin.js";
+import { SharedWorkspaceAccessError } from "../db/sharedWorkspace.js";
+import { activatePreparedWorkspace, discardSharedPreparation, prepareSharedWorkspace, SharedPreparationError } from "./prepareSharedWorkspace.js";
 
 export const adminAccounts = Router();
 
@@ -17,8 +19,35 @@ adminAccounts.use((request, response, next) => {
 
 async function isSuperadmin(cookie: string | undefined) {
   const session = await auth.api.getSession({ headers: new Headers({ cookie: cookie ?? "" }) });
-  return session?.user.role?.split(",").includes("admin") ?? false;
+  return !!session && !session.user.banned && (session.user.role?.split(",").includes("admin") ?? false);
 }
+
+adminAccounts.post("/brands/:id/prepare-shared", async (request, response, next) => {
+  try {
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: request.headers.cookie ?? "" }) });
+    if (!session || session.user.banned || !session.user.role?.split(",").includes("admin")) return response.sendStatus(403);
+    const result = await prepareSharedWorkspace(centralDb, session.user.id, request.params.id);
+    response.set("Cache-Control", "no-store");
+    return response.status(result.replayed ? 200 : 201).json(result);
+  } catch (error) {
+    if (error instanceof SharedWorkspaceAccessError) return response.sendStatus(404);
+    if (error instanceof SharedPreparationError) return response.status(409).json({ error: error.message });
+    return next(error);
+  }
+});
+
+adminAccounts.post("/brands/:id/activate-shared", async (request, response, next) => {
+  try {
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: request.headers.cookie ?? "" }) });
+    if (!session || session.user.banned || !session.user.role?.split(",").includes("admin")) return response.sendStatus(403);
+    await activatePreparedWorkspace(centralDb, session.user.id, request.params.id);
+    response.set("Cache-Control", "no-store"); return response.json({ activated: true });
+  } catch (error) {
+    if (error instanceof SharedWorkspaceAccessError) return response.sendStatus(404);
+    if (error instanceof SharedPreparationError) return response.status(409).json({ error: error.message });
+    return next(error);
+  }
+});
 
 adminAccounts.get("/brands", async (request, response, next) => {
   try {
@@ -103,7 +132,8 @@ adminAccounts.put("/accounts/:userId", async (request, response, next) => {
 
 adminAccounts.delete("/accounts/:userId", async (request, response, next) => {
   try {
-    if (!await isSuperadmin(request.headers.cookie)) return response.sendStatus(403);
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: request.headers.cookie ?? "" }) });
+    if (!session || session.user.banned || !session.user.role?.split(",").includes("admin")) return response.sendStatus(403);
     const userId = request.params.userId;
     const user = await centralDb.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (!user || user.role?.split(",").includes("admin")) return response.sendStatus(403);
@@ -111,10 +141,29 @@ adminAccounts.delete("/accounts/:userId", async (request, response, next) => {
       where: { status: "pending", memberships: { some: { userId, role: "owner" } } },
       select: { id: true },
     });
-    await auth.api.removeUser({ headers: new Headers({ cookie: request.headers.cookie ?? "" }), body: { userId } });
+    const [schema] = await centralDb.$queryRaw<Array<{ present: boolean }>>`SELECT to_regclass('shared_catalog_imports') IS NOT NULL AS present`;
+    if (!schema.present) {
+      await auth.api.removeUser({ headers: new Headers({ cookie: request.headers.cookie ?? "" }), body: { userId } });
+      await centralDb.workspace.deleteMany({ where: { id: { in: pendingBrands.map((brand) => brand.id) }, status: "pending", memberships: { none: {} } } });
+      return response.sendStatus(204);
+    }
+    const disabled: string[] = [];
+    try {
+      for (const brand of pendingBrands) {
+        await discardSharedPreparation(centralDb, session.user.id, brand.id);
+        disabled.push(brand.id);
+      }
+      await auth.api.removeUser({ headers: new Headers({ cookie: request.headers.cookie ?? "" }), body: { userId } });
+    } catch (error) {
+      if (disabled.length) await centralDb.workspace.updateMany({ where: { id: { in: disabled }, status: "disabled" }, data: { status: "pending" } });
+      throw error;
+    }
     await centralDb.workspace.deleteMany({
-      where: { id: { in: pendingBrands.map((brand) => brand.id) }, status: "pending", memberships: { none: {} } },
+      where: { id: { in: disabled }, status: "disabled", memberships: { none: {} } },
     });
     return response.sendStatus(204);
-  } catch (error) { return next(error); }
+  } catch (error) {
+    if (error instanceof SharedPreparationError || error instanceof SharedWorkspaceAccessError) return response.status(409).json({ error: "No se puede eliminar la cuenta: la cafetería requiere revisión." });
+    return next(error);
+  }
 });

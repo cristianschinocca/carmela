@@ -80,9 +80,38 @@ model Workspace {
   id          String   @id
   name        String
   databaseKey String   @unique @map("database_key")
+  storageMode String   @default("legacy") @map("storage_mode")
   status      String   @default("active")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   memberships WorkspaceMembership[]
+  sharedCategories SharedCatalogCategory[]
+  sharedProducts SharedCatalogProduct[]
+  sharedCatalogImport SharedCatalogImport?
+  sharedInventoryImport SharedInventoryImport?
+  sharedIngredients SharedInventoryIngredient[]
+  sharedRecipes SharedInventoryRecipe[]
+  sharedRecipeLines SharedInventoryRecipeLine[]
+  sharedStocks SharedProductStock[]
+  sharedStockMovements SharedProductStockMovement[]
+  sharedEmployees SharedEmployee[]
+  sharedFloorSectors SharedFloorSector[]
+  sharedDiningTables SharedDiningTable[]
+  sharedDiningTableItems SharedDiningTableItem[]
+  sharedFloorRevision SharedFloorRevision?
+  sharedFloorImport SharedFloorImport?
+  sharedSales SharedSale[]
+  sharedIngredientSaleMovements SharedIngredientSaleMovement[]
+  sharedTableAccountOperations SharedTableAccountOperation[]
+  sharedFloorOperations SharedFloorOperation[]
+  sharedAccountBatchOperations SharedAccountBatchOperation[]
+  sharedAttendanceOperations SharedAttendanceOperation[]
+  sharedAttendanceGuards SharedAttendanceGuard[]
+  sharedCashShifts SharedCashShift[]
+  sharedCashMovements SharedCashMovement[]
+  sharedCashOperations SharedCashOperation[]
+  sharedSettlementAttempts SharedSettlementAttempt[]
+  sharedOfflineTerminal SharedOfflineTerminal?
+  sharedOperationsImport SharedOperationsImport?
 
   @@map("workspaces")
 }
@@ -97,4 +126,438 @@ model WorkspaceMembership {
   @@id([workspaceId, userId])
   @@index([userId])
   @@map("workspace_memberships")
+}
+
+// Catálogo de la nueva base compartida; no reemplaza todavía al catálogo operativo actual.
+model SharedCatalogCategory {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  name String @db.VarChar(120)
+  position Int @default(0)
+  products SharedCatalogProduct[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, name])
+  @@index([workspaceId, position])
+  @@map("shared_catalog_categories")
+}
+
+model SharedCatalogProduct {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  legacyId BigInt @map("legacy_id")
+  categoryId String @map("category_id") @db.Uuid
+  category SharedCatalogCategory @relation(fields: [workspaceId, categoryId], references: [workspaceId, id], onDelete: Restrict)
+  name String @db.VarChar(120)
+  description String @default("") @db.VarChar(2000)
+  price Int
+  image String @default("") @db.VarChar(2048)
+  available Boolean @default(true)
+  onlineVisible Boolean @default(true) @map("online_visible")
+  position Int @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sharedRecipe SharedInventoryRecipe?
+  sharedStock SharedProductStock?
+  sharedStockMovements SharedProductStockMovement[]
+  sharedTableItems SharedDiningTableItem[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, legacyId])
+  @@index([workspaceId, categoryId, position])
+  @@map("shared_catalog_products")
+}
+
+model SharedCatalogImport {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  sourceHash String @map("source_hash") @db.Char(64)
+  categoryCount Int @map("category_count")
+  productCount Int @map("product_count")
+  nextLegacyId BigInt? @map("next_legacy_id")
+  importedAt DateTime @default(now()) @map("imported_at") @db.Timestamptz(6)
+
+  @@map("shared_catalog_imports")
+}
+
+model SharedInventoryImport {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  sourceHash String @map("source_hash") @db.Char(64)
+  importedAt DateTime @default(now()) @map("imported_at") @db.Timestamptz(6)
+  @@map("shared_inventory_imports")
+}
+
+model SharedInventoryIngredient {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  name String @db.VarChar(80)
+  unit String @db.VarChar(10)
+  quantity Decimal @default(0) @db.Decimal(18, 6)
+  minimum Decimal @default(0) @db.Decimal(18, 6)
+  version Int @default(0)
+  lines SharedInventoryRecipeLine[]
+  saleMovements SharedIngredientSaleMovement[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, name])
+  @@map("shared_inventory_ingredients")
+}
+
+model SharedInventoryRecipe {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  name String @db.VarChar(80)
+  productId String @map("product_id") @db.Uuid
+  product SharedCatalogProduct @relation(fields: [workspaceId, productId], references: [workspaceId, id], onDelete: Restrict)
+  version Int @default(0)
+  ingredients SharedInventoryRecipeLine[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, productId])
+  @@map("shared_inventory_recipes")
+}
+
+model SharedInventoryRecipeLine {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  recipeId String @map("recipe_id") @db.Uuid
+  recipe SharedInventoryRecipe @relation(fields: [workspaceId, recipeId], references: [workspaceId, id], onDelete: Cascade)
+  ingredientId String @map("ingredient_id") @db.Uuid
+  ingredient SharedInventoryIngredient @relation(fields: [workspaceId, ingredientId], references: [workspaceId, id], onDelete: Restrict)
+  quantity Decimal @db.Decimal(18, 6)
+  unit String @db.VarChar(10)
+  @@id([workspaceId, recipeId, ingredientId])
+  @@index([workspaceId, ingredientId])
+  @@map("shared_inventory_recipe_lines")
+}
+
+model SharedProductStock {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  productId String @map("product_id") @db.Uuid
+  product SharedCatalogProduct @relation(fields: [workspaceId, productId], references: [workspaceId, id], onDelete: Restrict)
+  quantity Int @default(0)
+  minimum Int @default(0)
+  enabled Boolean @default(true)
+  version Int @default(0)
+  @@id([workspaceId, productId])
+  @@map("shared_product_stock")
+}
+
+model SharedProductStockMovement {
+  id String @id @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  payloadHash String @map("payload_hash") @db.VarChar(64)
+  productId String @map("product_id") @db.Uuid
+  product SharedCatalogProduct @relation(fields: [workspaceId, productId], references: [workspaceId, id], onDelete: Restrict)
+  kind String @db.VarChar(16)
+  amount Int
+  balance Int
+  note String @default("") @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@index([workspaceId, productId, createdAt])
+  @@map("shared_product_stock_movements")
+}
+
+model SharedEmployee {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  legacyId BigInt @map("legacy_id")
+  name String @db.VarChar(120)
+  role String @db.VarChar(20)
+  active Boolean @default(true)
+  pay Json?
+  pinHash String @map("pin_hash") @db.VarChar(200)
+  pinLookup String? @map("pin_lookup") @db.Char(64)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  clockedIn Boolean @default(false) @map("clocked_in")
+  clockedInAt DateTime? @map("clocked_in_at") @db.Timestamptz(6)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tables SharedDiningTable[]
+  sales SharedSale[]
+  cashMovements SharedCashMovement[]
+  attendanceOperations SharedAttendanceOperation[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, legacyId])
+  @@unique([workspaceId, pinLookup])
+  @@index([workspaceId, active, name])
+  @@map("shared_employees")
+}
+
+model SharedFloorSector {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  clientKey String? @map("client_key") @db.VarChar(120)
+  config Json?
+  name String @db.VarChar(120)
+  description String @default("") @db.VarChar(160)
+  kind String @default("tables") @db.VarChar(10)
+  layout Json?
+  version Int @default(0)
+  position Int @default(0)
+  tables SharedDiningTable[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, clientKey])
+  @@index([workspaceId, position])
+  @@map("shared_floor_sectors")
+}
+
+model SharedDiningTable {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  clientKey String? @map("client_key") @db.VarChar(120)
+  sectorId String @map("sector_id") @db.Uuid
+  sector SharedFloorSector @relation(fields: [workspaceId, sectorId], references: [workspaceId, id], onDelete: Restrict)
+  number Int
+  name String @default("") @db.VarChar(120)
+  x Float @default(0)
+  y Float @default(0)
+  slot Int?
+  guests Int @default(0)
+  billRequested Boolean @default(false) @map("bill_requested")
+  discount Int @default(0)
+  operatorId String? @map("operator_id") @db.Uuid
+  operator SharedEmployee? @relation(fields: [workspaceId, operatorId], references: [workspaceId, id], onDelete: Restrict)
+  version Int @default(0)
+  items SharedDiningTableItem[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, clientKey])
+  @@unique([workspaceId, sectorId, number])
+  @@index([workspaceId, operatorId])
+  @@map("shared_dining_tables")
+}
+
+model SharedDiningTableItem {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  tableId String @map("table_id") @db.Uuid
+  table SharedDiningTable @relation(fields: [workspaceId, tableId], references: [workspaceId, id], onDelete: Restrict)
+  productId String @map("product_id") @db.Uuid
+  product SharedCatalogProduct @relation(fields: [workspaceId, productId], references: [workspaceId, id], onDelete: Restrict)
+  quantity Int
+  unitPrice Int @map("unit_price")
+  unitDiscount Int @default(0) @map("unit_discount")
+  note String @default("") @db.VarChar(500)
+  @@index([workspaceId, tableId])
+  @@index([workspaceId, productId])
+  @@map("shared_dining_table_items")
+}
+
+model SharedFloorRevision {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  version Int @default(0)
+  @@map("shared_floor_revisions")
+}
+
+model SharedFloorImport {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  sourceHash String @map("source_hash") @db.Char(64)
+  nextEmployeeLegacyId BigInt? @map("next_employee_legacy_id")
+  importedAt DateTime @default(now()) @map("imported_at") @db.Timestamptz(6)
+  @@map("shared_floor_imports")
+}
+
+
+model SharedSale {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  tableId String @map("table_id") @db.Uuid
+  tableName String @map("table_name") @db.VarChar(120)
+  payloadHash String @map("payload_hash") @db.VarChar(64)
+  guests Int
+  subtotal BigInt
+  discount BigInt
+  total BigInt
+  payment String @db.VarChar(20)
+  cashShiftId String? @map("cash_shift_id") @db.Uuid
+  cashShift SharedCashShift? @relation(fields: [workspaceId, cashShiftId], references: [workspaceId, id], onDelete: Restrict)
+  operatorId String? @map("operator_id") @db.Uuid
+  operator SharedEmployee? @relation(fields: [workspaceId, operatorId], references: [workspaceId, id], onDelete: Restrict)
+  operatorName String? @map("operator_name") @db.VarChar(120)
+  items Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  ingredientMovements SharedIngredientSaleMovement[]
+  @@id([workspaceId, id])
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, cashShiftId, payment])
+  @@index([workspaceId, operatorId])
+  @@map("shared_sales")
+}
+
+model SharedIngredientSaleMovement {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  saleId String @map("sale_id") @db.Uuid
+  sale SharedSale @relation(fields: [workspaceId, saleId], references: [workspaceId, id], onDelete: Restrict)
+  ingredientId String @map("ingredient_id") @db.Uuid
+  ingredient SharedInventoryIngredient @relation(fields: [workspaceId, ingredientId], references: [workspaceId, id], onDelete: Restrict)
+  quantity Decimal @db.Decimal(18, 6)
+  unit String @db.VarChar(10)
+  @@id([workspaceId, saleId, ingredientId])
+  @@index([workspaceId, ingredientId])
+  @@map("shared_ingredient_sale_movements")
+}
+
+model SharedTableAccountOperation {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  tableId String @map("table_id") @db.Uuid
+  payloadHash String @map("payload_hash") @db.VarChar(64)
+  resultVersion Int @map("result_version")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@index([workspaceId, tableId, createdAt])
+  @@map("shared_table_account_operations")
+}
+
+model SharedFloorOperation {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  payloadHash String @map("payload_hash") @db.VarChar(64)
+  resultVersion Int @map("result_version")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@map("shared_floor_operations")
+}
+
+model SharedAccountBatchOperation {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  payloadHash String @map("payload_hash") @db.VarChar(64)
+  versions Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@map("shared_account_batch_operations")
+}
+
+model SharedAttendanceOperation {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  status String @db.VarChar(12)
+  payloadHash String? @map("payload_hash") @db.VarChar(64)
+  employeeId String? @map("employee_id") @db.Uuid
+  employee SharedEmployee? @relation(fields: [workspaceId, employeeId], references: [workspaceId, id], onDelete: Restrict)
+  employeeName String? @map("employee_name") @db.VarChar(120)
+  kind String? @db.VarChar(10)
+  occurredAt DateTime? @map("occurred_at") @db.Timestamptz(6)
+  actorId String @map("actor_id") @db.VarChar(120)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@index([workspaceId, employeeId, occurredAt])
+  @@map("shared_attendance_operations")
+}
+
+model SharedAttendanceGuard {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Char(64)
+  attempts Int @default(0)
+  windowStart DateTime @map("window_start") @db.Timestamptz(6)
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@map("shared_attendance_guards")
+}
+
+model SharedCashShift {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  openingAmount BigInt @map("opening_amount")
+  openedAt DateTime @default(now()) @map("opened_at") @db.Timestamptz(6)
+  openedBy String @map("opened_by") @db.VarChar(120)
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
+  closedBy String? @map("closed_by") @db.VarChar(120)
+  expectedAmount BigInt? @map("expected_amount")
+  countedAmount BigInt? @map("counted_amount")
+  differenceReason String? @map("difference_reason") @db.VarChar(500)
+  version Int @default(0)
+  movements SharedCashMovement[]
+  sales SharedSale[]
+  @@id([workspaceId, id])
+  @@map("shared_cash_shifts")
+}
+
+model SharedCashMovement {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  shiftId String @map("shift_id") @db.Uuid
+  shift SharedCashShift @relation(fields: [workspaceId, shiftId], references: [workspaceId, id], onDelete: Restrict)
+  kind String @db.VarChar(20)
+  direction String @db.VarChar(3)
+  amount BigInt
+  payment String @db.VarChar(20)
+  concept String @db.VarChar(200)
+  party String @db.VarChar(120)
+  receipt String @db.VarChar(120)
+  employeeId String? @map("employee_id") @db.Uuid
+  employee SharedEmployee? @relation(fields: [workspaceId, employeeId], references: [workspaceId, id], onDelete: Restrict)
+  employeePayment Json? @map("employee_payment")
+  voidedAt DateTime? @map("voided_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String @map("created_by") @db.VarChar(120)
+  version Int @default(0)
+  @@id([workspaceId, id])
+  @@index([workspaceId, shiftId, createdAt])
+  @@index([workspaceId, employeeId])
+  @@map("shared_cash_movements")
+}
+
+model SharedCashOperation {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  actorId String @map("actor_id") @db.VarChar(120)
+  payload Json
+  result Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@map("shared_cash_operations")
+}
+
+model SharedSettlementAttempt {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  tableId String @map("table_id") @db.Uuid
+  status String @db.VarChar(12)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@map("shared_settlement_attempts")
+}
+
+model SharedOfflineTerminal {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  deviceId String @map("device_id") @db.Uuid
+  tokenHash String @map("token_hash") @db.Char(64)
+  registeredBy String @map("registered_by") @db.VarChar(120)
+  registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamptz(6)
+  @@map("shared_offline_terminals")
+}
+
+model SharedOperationsImport {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  sourceHash String @map("source_hash") @db.Char(64)
+  importedAt DateTime @default(now()) @map("imported_at") @db.Timestamptz(6)
+  @@map("shared_operations_imports")
 }

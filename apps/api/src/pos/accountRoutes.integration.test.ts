@@ -90,15 +90,22 @@ test("sincronización offline exige sesión, cafetería, origen y PIN", { skip: 
   }));
   const server = app.listen(0, '127.0.0.1'); await new Promise<void>((resolve) => server.once('listening', resolve));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Sin servidor');
-  const send = (workspace: string, pin: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${address.port}/${workspace}/pos/offline-settlements`, { method: 'POST', headers: { cookie: 'session', origin: 'http://localhost:5174', 'content-type': 'application/json', ...headers }, body: JSON.stringify({ account, settlement, recipeVersions, occurredAt, employeePin: pin }) });
+  const send = (workspace: string, pin: string, headers: Record<string, string> = {}, versions: unknown = recipeVersions) => fetch(`http://127.0.0.1:${address.port}/${workspace}/pos/offline-settlements`, { method: 'POST', headers: { cookie: 'session', origin: 'http://localhost:5174', 'content-type': 'application/json', ...headers }, body: JSON.stringify({ account, settlement, recipeVersions: versions, occurredAt, employeePin: pin }) });
   try {
     assert.equal((await send('cafe', '7135', { cookie: '' })).status, 401);
     assert.equal((await send('otro', '7135')).status, 404);
     assert.equal((await send('cafe', '7135', { origin: 'http://otro.test' })).status, 403);
     assert.equal((await send('cafe', '0000')).status, 400);
     assert.equal(await db.sale.count({ where: { id: settlement.id } }), 0);
-    assert.equal((await send('cafe', '7135')).status, 201);
-    assert.equal((await send('cafe', '7135')).status, 200);
+    const ingredient = await db.inventoryIngredient.create({ data: { name: randomUUID(), unit: 'kg', quantity: 1, minimum: 0 } });
+    const recipe = await db.inventoryRecipe.create({ data: { name: 'Café', productId: product.id, ingredients: { create: [{ ingredientId: ingredient.id, unit: 'g', quantity: 200 }] } } });
+    const conflict = await send('cafe', '7135');
+    assert.equal(conflict.status, 409); assert.equal(((await conflict.json()) as { code: string }).code, 'recipe');
+    assert.equal(await db.sale.count({ where: { id: settlement.id } }), 0);
+    const reviewed = [{ productId: product.id, recipeId: recipe.id, version: recipe.version }];
+    assert.equal((await send('cafe', '7135', {}, reviewed)).status, 201);
+    assert.equal((await send('cafe', '7135', {}, reviewed)).status, 200);
     assert.equal(await db.sale.count({ where: { id: settlement.id } }), 1);
+    assert.equal((await db.inventoryIngredient.findUniqueOrThrow({ where: { id: ingredient.id } })).quantity.toString(), '0.8');
   } finally { await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); await closeDatabases(); await centralDb.$disconnect(); }
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { motion } from "motion/react";
 import {
@@ -15,7 +15,8 @@ import {
 import type { Product } from "../../data";
 import { money } from "../../data";
 import { fadeUp, press, staggerContainer } from "../../motion";
-import { loadSales } from "../../stores/sales";
+import { loadSales, type SaleRecord, type SaleLineRecord } from "../../stores/sales";
+import { catalogClient } from "../../features/catalog/catalogClient";
 import { WeeklySalesChart } from "../../features/dashboard/WeeklySalesChart";
 
 const monthFormatter = new Intl.DateTimeFormat("es-AR", {
@@ -28,16 +29,47 @@ const barLabelClass = "w-[82px] shrink-0 truncate font-medium max-[760px]:w-[70p
 const barTrackClass = "h-2 flex-1 overflow-hidden rounded-lg bg-[var(--brand-wash)] in-data-[theme=dark]:bg-[#34232b]";
 const barValueClass = "min-w-[78px] text-right text-[9px] font-[550] text-[var(--text)] tabular-nums max-[760px]:min-w-[70px] max-[760px]:text-[8px]";
 const performanceClass = "grid grid-cols-[27px_minmax(0,1fr)_auto] items-center gap-2.5 border-b border-[var(--border)] py-[11px] last:border-b-0";
+type ReportSale = Omit<SaleRecord, "items"> & { items: Array<Omit<SaleLineRecord, "productId"> & { productId: string | number }> };
+type ReportSummary = { total: number; count: number; covers: number; units: number; daily: Array<{ day: string; total: number; count: number }>; products: Array<{ name: string; category: string; quantity: number; revenue: number }>; categories: Array<{ name: string; amount: number }>; payments: Array<{ name: string; amount: number }>; unsold: Array<{ id: string; name: string; category: string }>; recent: Array<{ id: string; tableName: string; closedAt: string; guests: number; payment: string; total: number }> };
 
-export function SalesReports({ products }: { products: Product[] }) {
+export function SalesReports({ products, userId }: { products: Product[]; userId: string }) {
   const [month, setMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
-  const sales = useMemo(() => loadSales(), []);
+  const [sales, setSales] = useState<ReportSale[] | null>(null);
+  const [reportProducts, setReportProducts] = useState(products);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [remote, setRemote] = useState(false);
+  const [summary, setSummary] = useState<ReportSummary | null>(null);
+  useEffect(() => {
+    let active = true;
+    setSales(null); setSummary(null); setError("");
+    void (async () => {
+      const workspaces = (await catalogClient.workspaces()).filter((item) => item.status === "active");
+      const last = localStorage.getItem(`mistro.pos.workspace.${userId}`);
+      const workspace = workspaces.length === 1 ? workspaces[0] : workspaces.find((item) => item.id === last);
+      if (!workspace) throw new Error("Seleccioná una cafetería en el punto de venta para consultar sus reportes.");
+      if (workspace.storageMode === "legacy") { if (active) { setSales(loadSales()); setReportProducts(products); setRemote(false); } return; }
+      if (workspace.storageMode !== "shared") throw new Error("No se pudo determinar el origen del reporte.");
+      const from = new Date(month.getFullYear(), month.getMonth(), 1), to = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+      const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      const response = await fetch(`/api/workspaces/${encodeURIComponent(workspace.id)}/pos/sales/report?${query}`, { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) { const body = await response.json().catch(() => null) as { error?: string } | null; throw new Error(body?.error || "No se pudo cargar el reporte."); }
+      const result = await response.json() as { total: string; count: string; covers: string; units: string; daily: Array<{ day: string; total: string; count: string }>; products: Array<{ name: string; category: string; quantity: string; revenue: string }>; categories: Array<{ name: string; amount: string }>; payments: Array<{ name: string; amount: string }>; unsold: ReportSummary["unsold"]; recent: Array<Omit<ReportSummary["recent"][number], "total"> & { total: string }> };
+      const number = (value: string) => { const parsed = Number(value); if (!Number.isFinite(parsed) || Math.abs(parsed) > Number.MAX_SAFE_INTEGER) throw new Error("Los importes superan el máximo que esta pantalla puede mostrar."); return parsed; };
+      const normalized: ReportSummary = { total: number(result.total), count: number(result.count), covers: number(result.covers), units: number(result.units), daily: result.daily.map((entry) => ({ ...entry, total: number(entry.total), count: number(entry.count) })), products: result.products.map((entry) => ({ ...entry, quantity: number(entry.quantity), revenue: number(entry.revenue) })), categories: result.categories.map((entry) => ({ ...entry, amount: number(entry.amount) })), payments: result.payments.map((entry) => ({ ...entry, amount: number(entry.amount) })), unsold: result.unsold, recent: result.recent.map((entry) => ({ ...entry, total: number(entry.total) })) };
+      if (active) {
+        setRemote(true);
+        setSummary(normalized); setSales([]);
+      }
+    })().catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "No se pudo cargar el reporte."); });
+    return () => { active = false; };
+  }, [month, userId, products, revision]);
   const selectedSales = useMemo(
     () =>
-      sales.filter((sale) => {
+      (sales ?? []).filter((sale) => {
         const date = new Date(sale.closedAt);
         return (
           date.getFullYear() === month.getFullYear() &&
@@ -46,17 +78,18 @@ export function SalesReports({ products }: { products: Product[] }) {
       }),
     [sales, month],
   );
-  const totalSales = selectedSales.reduce((sum, sale) => sum + sale.total, 0);
-  const covers = selectedSales.reduce((sum, sale) => sum + sale.guests, 0);
-  const averageTicket = selectedSales.length ? totalSales / selectedSales.length : 0;
-  const itemsSold = selectedSales.reduce(
+  const totalSales = summary?.total ?? selectedSales.reduce((sum, sale) => sum + sale.total, 0);
+  const saleCount = summary?.count ?? selectedSales.length;
+  const covers = summary?.covers ?? selectedSales.reduce((sum, sale) => sum + sale.guests, 0);
+  const averageTicket = saleCount ? totalSales / saleCount : 0;
+  const itemsSold = summary?.units ?? selectedSales.reduce(
     (sum, sale) => sum + sale.items.reduce((lineSum, line) => lineSum + line.quantity, 0),
     0,
   );
   const productStats = useMemo(() => {
-    const totals = new Map<number, { name: string; category: string; quantity: number; revenue: number }>();
+    const totals = new Map<number | string, { name: string; category: string; quantity: number; revenue: number }>();
     selectedSales.forEach((sale) => {
-      const gross = sale.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+      const gross = sale.items.reduce((sum, line) => sum + line.quantity * (line.unitPrice - (line.unitDiscount ?? 0)), 0);
       const netFactor = gross > 0 ? sale.total / gross : 1;
       sale.items.forEach((line) => {
         const current = totals.get(line.productId) ?? {
@@ -66,42 +99,45 @@ export function SalesReports({ products }: { products: Product[] }) {
           revenue: 0,
         };
         current.quantity += line.quantity;
-        current.revenue += line.quantity * line.unitPrice * netFactor;
+        current.revenue += line.quantity * (line.unitPrice - (line.unitDiscount ?? 0)) * netFactor;
         totals.set(line.productId, current);
       });
     });
     return totals;
   }, [selectedSales]);
-  const topProducts = [...productStats.values()]
+  const topProducts = summary?.products ?? [...productStats.values()]
     .sort((a, b) => b.quantity - a.quantity)
     .slice(0, 5);
   const categories = new Map<string, number>();
   selectedSales.forEach((sale) => {
-    const gross = sale.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+    const gross = sale.items.reduce((sum, line) => sum + line.quantity * (line.unitPrice - (line.unitDiscount ?? 0)), 0);
     const netFactor = gross > 0 ? sale.total / gross : 1;
     sale.items.forEach((line) =>
       categories.set(
         line.category,
-        (categories.get(line.category) ?? 0) + line.quantity * line.unitPrice * netFactor,
+        (categories.get(line.category) ?? 0) + line.quantity * (line.unitPrice - (line.unitDiscount ?? 0)) * netFactor,
       ),
     );
   });
-  const noSalesProducts = selectedSales.length
-    ? products
+  const noSalesProducts = summary ? summary.unsold : selectedSales.length
+    ? reportProducts
         .filter((product) => product.available && !productStats.has(product.id))
         .slice(0, 6)
     : [];
-  const categoryStats = [...categories.entries()].sort((a, b) => b[1] - a[1]);
-  const paymentStats = [...selectedSales.reduce((totals, sale) => {
+  const categoryStats: Array<[string, number]> = summary ? summary.categories.map((entry) => [entry.name, entry.amount]) : [...categories.entries()].sort((a, b) => b[1] - a[1]);
+  const paymentStats: Array<[string, number]> = summary ? summary.payments.map((entry) => [entry.name, entry.amount]) : [...selectedSales.reduce((totals, sale) => {
     totals.set(sale.payment, (totals.get(sale.payment) ?? 0) + sale.total);
     return totals;
   }, new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]);
-  const recentSales = [...selectedSales]
+  const recentSales = summary?.recent ?? [...selectedSales]
     .sort((a, b) => b.closedAt.localeCompare(a.closedAt))
     .slice(0, 6);
 
   const moveMonth = (amount: number) =>
     setMonth((current) => new Date(current.getFullYear(), current.getMonth() + amount, 1));
+
+  if (error) return <div role="alert" className="grid gap-3"><p>{error}</p><div className="flex flex-wrap gap-2"><button type="button" className="button w-fit" onClick={() => setRevision((value) => value + 1)}>Reintentar</button><button type="button" className="button w-fit" onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); }}>Volver al mes actual</button></div></div>;
+  if (!sales) return <p role="status">Cargando reporte…</p>;
 
   return (
     <div className="grid gap-[18px]">
@@ -127,14 +163,14 @@ export function SalesReports({ products }: { products: Product[] }) {
       </div>
 
       <motion.div className="metrics !mb-0 !grid-cols-4 max-[1100px]:!grid-cols-2 max-[760px]:!gap-2.5" variants={staggerContainer} initial="hidden" animate="visible">
-        <ReportMetric icon={<Wallet size={18} />} label="Ventas del mes" value={money(totalSales)} detail={`${selectedSales.length} cuentas cerradas`} />
+        <ReportMetric icon={<Wallet size={18} />} label="Ventas del mes" value={money(totalSales)} detail={`${saleCount} ${saleCount === 1 ? "cuenta cerrada" : "cuentas cerradas"}`} />
         <ReportMetric icon={<UsersRound size={18} />} label="Cubiertos" value={integerFormatter.format(covers)} detail="Personas registradas en las mesas" />
         <ReportMetric icon={<ReceiptText size={18} />} label="Ticket promedio" value={money(averageTicket)} detail="Promedio por cuenta cerrada" />
         <ReportMetric icon={<Coffee size={18} />} label="Unidades vendidas" value={integerFormatter.format(itemsSold)} detail="Productos comandados y cobrados" />
       </motion.div>
 
       <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)] items-stretch gap-4 max-[1100px]:grid-cols-2 max-[760px]:grid-cols-1">
-        <WeeklySalesChart key={`${month.getFullYear()}-${month.getMonth()}`} month={month} sales={selectedSales} />
+        <WeeklySalesChart key={`${month.getFullYear()}-${month.getMonth()}`} month={month} sales={selectedSales} daily={summary?.daily} />
 
         <section className="panel min-w-0">
           <div className="panel-heading !mb-[18px]"><div><h2>Ventas por categoría</h2><p>Qué parte de la facturación aporta cada rubro.</p></div></div>
@@ -160,7 +196,7 @@ export function SalesReports({ products }: { products: Product[] }) {
 
         <section className="panel min-w-0">
           <div className="panel-heading !mb-[18px]"><div><h2>Sin ventas este mes</h2><p>Productos disponibles sin ventas en el mes.</p></div><ArrowDownRight size={17} className="text-[var(--muted)]" /></div>
-          {selectedSales.length === 0 ? (
+          {saleCount === 0 ? (
             <ReportEmpty icon={<Package size={22} />} title="Sin ventas registradas" copy="Al cerrar ventas, podrás ver qué productos quedaron sin vender." />
           ) : noSalesProducts.length ? noSalesProducts.map((product) => (
             <div className={performanceClass} key={product.id}>
@@ -198,7 +234,7 @@ export function SalesReports({ products }: { products: Product[] }) {
           ) : <ReportEmpty icon={<ReceiptText size={22} />} title="No hay cuentas para mostrar" copy="Las ventas cobradas van a quedar registradas en este historial." />}
         </section>
       </div>
-      <p className="!text-[9px] !text-[var(--muted)] max-[760px]:!text-[8px]">Los cubiertos usan la cantidad de personas configurada en cada mesa al cobrar. El historial local comienza desde que se habilitó el registro y no incluye ventas anteriores.</p>
+      <p className="!text-[9px] !text-[var(--muted)] max-[760px]:!text-[8px]">Los cubiertos corresponden a las personas registradas al cobrar. {remote ? "Los datos provienen de las ventas guardadas de la cafetería." : "El historial local solo incluye ventas de este navegador."}</p>
     </div>
   );
 }

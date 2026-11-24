@@ -81,7 +81,8 @@ export function SuperadminPage({ currentUser }: { currentUser: SessionUser }) {
     try {
       const response = await fetch(`/api/admin/accounts/${encodeURIComponent(user.id)}`, { method: "DELETE" });
       if (!response.ok) {
-        setError("No se pudo eliminar la cuenta.");
+        const data = await response.json().catch(() => null) as { error?: string } | null;
+        setError(data?.error || "No se pudo eliminar la cuenta.");
         return;
       }
       setDeleteId(null);
@@ -93,6 +94,20 @@ export function SuperadminPage({ currentUser }: { currentUser: SessionUser }) {
     } finally {
       setPendingId(null);
     }
+  };
+
+  const configureBrand = async (user: AdminUser, brand: Brand, action: "prepare" | "activate") => {
+    setPendingId(user.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/admin/brands/${encodeURIComponent(brand.id)}/${action}-shared`, { method: "POST", credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null) as { error?: string } | null;
+        setError(data?.error || "No se pudo preparar la cafetería."); return;
+      }
+      setNotice(action === "prepare" ? `${brand.name} quedó preparada en la base compartida. Su activación sigue pendiente.` : `${brand.name} quedó activa en la base compartida.`);
+      setRevision((value) => value + 1);
+    } catch { setError("No pudimos conectar con el servidor."); }
+    finally { setPendingId(null); }
   };
 
   return (
@@ -122,7 +137,7 @@ export function SuperadminPage({ currentUser }: { currentUser: SessionUser }) {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-sm font-medium">{user.name}{admin && <span title="Superadmin" className="text-[var(--brand)]"><ShieldCheck size={15} /></span>}</div>
                   <p className="truncate text-xs text-[var(--muted)]">{user.email}</p>
-                  {brands.filter((brand) => brand.ownerUserId === user.id).map((brand) => <p key={brand.id} className="mt-1 text-xs text-[var(--muted)]">{brand.name} · {brand.id} · {brand.status === "pending" ? "Pendiente" : "Activa"}</p>)}
+                  {brands.filter((brand) => brand.ownerUserId === user.id).map((brand) => <div key={brand.id} className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]"><span>{brand.name} · {brand.id} · {brand.status === "pending" ? "Pendiente" : "Activa"}</span>{brand.status === "pending" && !admin && <><Button type="button" variant="outline" size="sm" disabled={pendingId === user.id} onClick={() => void configureBrand(user, brand, "prepare")} aria-label={`Preparar ${brand.name} en la base compartida`}>Preparar cafetería</Button><Button type="button" variant="outline" size="sm" disabled={pendingId === user.id} onClick={() => void configureBrand(user, brand, "activate")} aria-label={`Activar ${brand.name} en la base compartida`}>Activar cafetería</Button></>}</div>)}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="mr-2 rounded-full bg-neutral-500/15 px-2.5 py-1 text-xs text-[var(--text)]">{user.banned ? "Pausada" : "Activa"}</span>

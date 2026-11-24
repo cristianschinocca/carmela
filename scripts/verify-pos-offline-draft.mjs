@@ -76,6 +76,7 @@ try {
   online = false;
   await page.getByRole('button', { name: 'Resumen', exact: true }).click();
   await page.getByRole('button', { name: 'Punto de venta', exact: true }).click();
+  await page.getByText(/Sin conexión · Copia del/).waitFor();
   await page.getByRole('button', { name: 'Abrir Mesa 1, ocupada' }).click();
   await dialog.getByRole('button', { name: 'Continuar' }).click();
   await dialog.getByLabel('Cantidad', { exact: true }).fill('4');

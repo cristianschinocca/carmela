@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/central/client.js";
+export type { Prisma } from "./generated/central/client.js";
 
 function databaseUrl(): string {
   const url = process.env.CONTROL_DATABASE_URL;

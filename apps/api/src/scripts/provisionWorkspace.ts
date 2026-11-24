@@ -9,8 +9,9 @@ async function provision() {
   if (!databaseKey || !/^[a-z][a-z0-9_]*$/.test(databaseKey)) throw new Error("Clave de base inválida");
   if (!ownerEmail || !name) throw new Error("Uso: workspace:provision <id> <clave-db> <email-dueño> <nombre>");
 
-  const owner = await centralDb.user.findUnique({ where: { email: ownerEmail.toLowerCase() }, select: { id: true } });
+  const owner = await centralDb.user.findUnique({ where: { email: ownerEmail.toLowerCase() }, select: { id: true, role: true } });
   if (!owner) throw new Error("El dueño debe existir primero como usuario");
+  if (owner.role?.split(",").includes("admin")) throw new Error("El superadmin no puede ser dueño de una cafetería; usá la cuenta del cliente.");
 
   // La migración de esta base debe estar aplicada antes de vincularla.
   const tenant = tenantDatabase(databaseKey);

@@ -1,0 +1,22 @@
+import { centralDb } from "@mistro/db/central";
+import { withSharedWorkspace } from "../db/sharedWorkspace.js";
+import { validId } from "../catalog/validation.js";
+import { verifyPin } from "./employee.js";
+import { failAttendanceGuard, lockAttendanceGuard, resetAttendanceGuard } from "./sharedAttendanceGuard.js";
+
+/** Uso interno: el hash verificado no debe enviarse al cliente. */
+export async function verifySharedEmployeeCode(db: typeof centralDb, userId: string, workspaceId: string, employeeId: string, pin: string) {
+  if (!validId(employeeId) || !/^\d{4}$/.test(pin)) return { status: "invalid" as const };
+  return withSharedWorkspace(db, userId, workspaceId, ["owner"], async (tx) => {
+    const now = new Date();
+    const guard = await lockAttendanceGuard(tx, workspaceId, userId, now);
+    if (guard.blocked_until && guard.blocked_until > now) return { status: "blocked" as const };
+    const employee = await tx.sharedEmployee.findUnique({ where: { id: employeeId }, select: { active: true, deletedAt: true, pinHash: true } });
+    const valid = await verifyPin(pin, employee?.pinHash);
+    if (!valid || !employee?.active || employee.deletedAt) {
+      return { status: await failAttendanceGuard(tx, workspaceId, guard, now) ? "blocked" as const : "invalid" as const };
+    }
+    await resetAttendanceGuard(tx, workspaceId, guard, now);
+    return { status: "valid" as const, pinHash: employee.pinHash };
+  }, undefined, 15000);
+}

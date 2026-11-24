@@ -1,5 +1,5 @@
 /** Acceso al catálogo de una cafetería; el servidor valida la membresía en cada petición. */
-export type CatalogWorkspace = { id: string; name: string; status: string };
+export type CatalogWorkspace = { id: string; name: string; status: string; storageMode?: string };
 export type CatalogCategory = { id: string; name: string; position: number };
 export type CatalogProduct = { id: string; legacyId: number; categoryId: string; name: string; description: string; price: number; image: string; available: boolean; onlineVisible: boolean; position: number };
 export type ProductData = Omit<CatalogProduct, "id" | "legacyId">;

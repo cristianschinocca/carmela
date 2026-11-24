@@ -2,7 +2,7 @@ import type { AccountOperation, OfflineInventory, SettlementOperation } from "..
 import { draftStoreName, openDatabase, scopeKey, type Scope } from "./accountJournal";
 import type { Snapshot } from "./snapshot";
 
-export type OfflineSale = { userId: string; workspace: string; sequence: number; name: string; operatorName: string; occurredAt: string; productNames: Record<string, string>; account: AccountOperation; settlement: SettlementOperation; recipeVersions: { productId: string; recipeId: string | null; version: number | null }[] };
+export type OfflineSale = { userId: string; workspace: string; sequence: number; name: string; operatorName: string; occurredAt: string; productNames: Record<string, string>; account: AccountOperation; settlement: SettlementOperation; recipeVersions: { productId: string; recipeId: string | null; version: number | null }[]; originalRecipeVersions?: { productId: string; recipeId: string | null; version: number | null }[] };
 const SCALE = 1_000_000n;
 const factors: Record<string, bigint> = { unidad: 1n, kg: 1000n, g: 1n, l: 1000n, ml: 1n };
 const group = (unit: string) => unit === "kg" || unit === "g" ? "mass" : unit === "l" || unit === "ml" ? "volume" : unit === "unidad" ? "unit" : "invalid";
@@ -81,6 +81,7 @@ export const saleJournal = {
           const snapshot = snapshotRequest.result as Snapshot | undefined;
           if ((pendingRequest.result as OfflineSale[]).some((sale) => sale.workspace === scope.workspace && sale.userId !== scope.userId)) throw new Error("Hay cobros de otra sesión pendientes en esta PC. Sincronizalos antes de continuar.");
           if (!snapshot?.inventory?.cash) throw new Error("Necesitás una copia de una caja abierta para cobrar sin conexión.");
+          if (snapshot.reconciliationRequired) throw new Error("Sincronizá todos los cobros y actualizá la copia antes de volver a operar sin conexión.");
           if (operationRequest.result !== undefined) throw new Error("Hay una operación pendiente de confirmar en esta mesa.");
           if ((draftRequest.result ?? null) !== expectedDraft) throw new Error("El borrador cambió en otra pestaña. Reabrí la mesa.");
           const current = snapshot.accounts.find((entry) => entry.id === scope.tableId);
@@ -100,6 +101,23 @@ export const saleJournal = {
         } catch (error) { reason = error instanceof Error ? error : new Error("No se pudo registrar el cobro local."); tx.abort(); }
       };
       tx.oncomplete = () => resolve(); tx.onabort = () => reject(reason ?? tx.error ?? new Error("No se pudo registrar el cobro local."));
+    }); } finally { db.close(); }
+  },
+  async updateRecipes(sale: OfflineSale, recipeVersions: OfflineSale["recipeVersions"]): Promise<OfflineSale> {
+    const db = await openDatabase();
+    try { return await new Promise((resolve, reject) => {
+      const tx = db.transaction(["offline-sales", "snapshots"], "readwrite"), sales = tx.objectStore("offline-sales"), snapshots = tx.objectStore("snapshots");
+      const current = sales.get(sale.settlement.id), all = sales.getAll(), snapshot = snapshots.get(JSON.stringify([sale.userId, sale.workspace]));
+      let result: OfflineSale | null = null, reason: Error | null = null;
+      snapshot.onsuccess = () => {
+        const first = (all.result as OfflineSale[]).filter((item) => item.userId === sale.userId && item.workspace === sale.workspace).sort((a, b) => a.sequence - b.sequence)[0];
+        if (JSON.stringify(current.result) !== JSON.stringify(sale) || first?.settlement.id !== sale.settlement.id || !snapshot.result) { reason = new Error("El cobro o la copia cambiaron. Volvé a revisar el conflicto."); tx.abort(); return; }
+        result = { ...sale, originalRecipeVersions: sale.originalRecipeVersions ?? sale.recipeVersions, recipeVersions };
+        sales.put(result, sale.settlement.id);
+        snapshots.put({ ...snapshot.result, reconciliationRequired: true }, JSON.stringify([sale.userId, sale.workspace]));
+      };
+      tx.oncomplete = () => result ? resolve(result) : reject(new Error("No se actualizó el cobro."));
+      tx.onabort = () => reject(reason ?? tx.error ?? new Error("No se pudo conservar la revisión."));
     }); } finally { db.close(); }
   },
   async remove(sale: OfflineSale): Promise<void> {

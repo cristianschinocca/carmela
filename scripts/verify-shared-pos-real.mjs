@@ -1,0 +1,77 @@
+// Solo para una instalación aislada de prueba con la cafetería test-cafe vacía.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { chromium } from '@playwright/test';
+
+const url = process.env.POS_E2E_URL;
+if (url !== 'http://127.0.0.1:5175') throw new Error('Configurá POS_E2E_URL con la instalación aislada de prueba.');
+const browser = await chromium.launch();
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await page.goto(url);
+  await page.getByLabel('Correo electrónico').fill('owner@test.local');
+  await page.getByLabel('Contraseña', { exact: true }).fill('test-password-1234');
+  await page.getByRole('button', { name: 'Ingresar al panel' }).click();
+  await page.getByRole('button', { name: 'Punto de venta', exact: true }).waitFor();
+  const origin = { origin: url };
+  const workspaces = await context.request.get(`${url}/api/workspaces`);
+  assert.deepEqual((await workspaces.json()).map((item) => item.id), ['test-cafe']);
+  const base = `${url}/api/workspaces/test-cafe`;
+  async function post(path, data, method = 'POST') {
+    const response = await context.request.fetch(`${base}${path}`, { method, headers: origin, data });
+    assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
+    return response.json();
+  }
+  const employee = await post('/team/employees', { name: 'Ana', role: 'Mozo', active: true, pay: null, pin: '1937' });
+  const category = await post('/catalog/categories', { name: 'Comidas', position: 0 });
+  const product = await post('/catalog/products', { name: 'Tostado', categoryId: category.id, description: '', image: '', price: 1000, available: true, onlineVisible: true, position: 0 });
+  const ingredient = await post('/inventory/ingredients', { name: 'Jamón', unit: 'kg', quantity: 1, minimum: 0.2 });
+  await post('/inventory/recipes', { name: 'Tostado', productId: product.id, ingredients: [{ ingredientId: ingredient.id, quantity: 200, unit: 'g' }] });
+  await post('/pos/floor', { id: randomUUID(), expectedVersion: 0, sectors: [{ id: 'salon', label: 'Salón', description: 'Mesas interiores', limit: 60, columns: 9, start: 1, minHeight: 186 }, { id: 'counter', label: 'Mostrador', description: 'Atención rápida', limit: 50, columns: 3, start: 10, minHeight: 186 }], tables: [{ id: 'mesa-1', area: 'salon', name: 'Mesa 1', x: 0, y: 0, slot: 0 }] }, 'PUT');
+  await page.getByRole('button', { name: /Gestionar caja/ }).click();
+  const cash = page.getByRole('dialog', { name: 'Caja', exact: true });
+  await cash.getByLabel('Fondo inicial en efectivo').fill('500');
+  await cash.getByRole('button', { name: 'Abrir caja' }).click();
+  await cash.getByText('Efectivo registrado').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Punto de venta', exact: true }).click();
+  await page.getByRole('button', { name: 'Abrir Mesa 1, libre' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Salón · Mesa 1' });
+  await dialog.getByLabel('Responsable').selectOption(employee.id);
+  await dialog.getByLabel('Código de cuatro números').fill('1937');
+  await dialog.getByRole('button', { name: 'Continuar' }).click();
+  await dialog.getByLabel('Agregar producto').selectOption(product.id);
+  await dialog.getByRole('button', { name: 'Agregar', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await page.getByRole('button', { name: 'Abrir Mesa 1, ocupada' }).click();
+  await dialog.getByLabel('Código de cuatro números').fill('1937');
+  await dialog.getByRole('button', { name: 'Continuar' }).click();
+  await dialog.getByRole('button', { name: 'Cobrar', exact: true }).click();
+  await dialog.getByRole('button', { name: /Confirmar cobro/ }).click();
+  await dialog.getByText(/Cobro registrado/).waitFor();
+  const currentCash = await (await context.request.get(`${base}/cash/current`)).json();
+  assert.equal(currentCash.expectedAmount, '1500');
+  const ingredients = await (await context.request.get(`${base}/inventory/ingredients`)).json();
+  assert.equal(ingredients.find((item) => item.id === ingredient.id)?.quantity, '0.8');
+  const accounts = await (await context.request.get(`${base}/pos/accounts`)).json();
+  assert.equal(accounts.find((item) => item.clientKey === 'mesa-1')?.items.length, 0);
+  await dialog.getByRole('button', { name: 'Volver al plano' }).click();
+  await page.getByRole('button', { name: 'Mesas cobradas del día' }).click();
+  const sales = page.getByRole('dialog', { name: 'Mesas cobradas hoy' });
+  await sales.getByRole('button', { name: /Salón · Mesa 1/ }).click();
+  await sales.getByText('Tostado').waitFor();
+  await sales.getByText('Medio de pago: Efectivo').waitFor();
+  assert.equal(await sales.getByRole('button', { name: 'Guardar' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Reportes', exact: true }).click();
+  await page.getByText('Los datos provienen de las ventas guardadas de la cafetería.', { exact: false }).waitFor();
+  await page.getByText('Tostado', { exact: true }).first().waitFor();
+  await page.getByText('1 cuenta cerrada', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Mes anterior' }).click();
+  await page.getByText('Sin ventas registradas', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Mes siguiente' }).click();
+  await page.getByText('1 cuenta cerrada', { exact: false }).waitFor();
+  console.log('POS real: inicio de sesión, caja, comanda, cobro y stock OK');
+  await context.close();
+} finally { await browser.close(); }

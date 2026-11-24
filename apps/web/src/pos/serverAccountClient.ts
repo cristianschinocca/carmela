@@ -1,3 +1,5 @@
+import { loadTerminalIdentity } from "./offline/terminalIdentity";
+
 export type OfflineInventory = {
   cash: { id: string; version: number; expectedAmount: string } | null;
   productStock: { productId: string; quantity: number; enabled: boolean; version: number }[];
@@ -13,7 +15,7 @@ export type ServerLine = { id: string; productId: string; productLegacyId: numbe
 export type ServerEmployee = { id: string; legacyId: number; name: string; role: string };
 export type AccountOperation = { id: string; tableId: string; expectedVersion: number; guests: number; billRequested: boolean; discount: number; operatorId: string; items: Omit<ServerLine, 'productLegacyId'>[] };
 const base = (workspace: string) => `/api/workspaces/${encodeURIComponent(workspace)}`;
-export class AccountRequestError extends Error { constructor(message: string, public status: number) { super(message); } }
+export class AccountRequestError extends Error { constructor(message: string, public status: number, public code?: string) { super(message); } }
 export const accountClient = {
   async list(workspace: string): Promise<ServerAccount[]> {
     const response = await fetch(`${base(workspace)}/pos/accounts`, { credentials: 'same-origin', cache: 'no-store' });
@@ -71,8 +73,9 @@ export async function submitSettlement(workspace: string, operation: SettlementO
 }
 export async function submitOfflineSale(workspace: string, sale: import("./offline/saleJournal").OfflineSale, employeePin: string) {
   const { tableName: _name, operatorId: _operator, ...settlement } = sale.settlement;
-  const response = await fetch(`${base(workspace)}/pos/offline-settlements`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: sale.account, settlement, recipeVersions: sale.recipeVersions, occurredAt: sale.occurredAt, employeePin }) });
-  if (!response.ok) { const data = await response.json().catch(() => null) as { error?: string } | null; throw new AccountRequestError(data?.error || 'No se pudo sincronizar el cobro.', response.status); }
+  const terminal = loadTerminalIdentity(workspace);
+  const response = await fetch(`${base(workspace)}/pos/offline-settlements`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(terminal ? { 'x-terminal-id': terminal.deviceId, 'x-terminal-token': terminal.token } : {}) }, body: JSON.stringify({ account: sale.account, settlement, recipeVersions: sale.recipeVersions, occurredAt: sale.occurredAt, employeePin }) });
+  if (!response.ok) { const data = await response.json().catch(() => null) as { error?: string; code?: string } | null; throw new AccountRequestError(data?.error || 'No se pudo sincronizar el cobro.', response.status, data?.code); }
   return response.json() as Promise<{ saleId: string; total: string; replayed: boolean }>;
 }
 export async function reconcileSettlement(workspace: string, operation: Pick<SettlementOperation, 'id' | 'tableId'>) {

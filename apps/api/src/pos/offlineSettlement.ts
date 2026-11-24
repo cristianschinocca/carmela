@@ -23,7 +23,7 @@ export async function settleOfflineAccount(db: Db, account: AccountChange, settl
     throw new AccountError("version", "Los datos de la cuenta y del cobro no coinciden.");
   }
   const time = Date.parse(occurredAt);
-  if (!Number.isFinite(time) || new Date(time).toISOString() !== occurredAt || time > Date.now() + 300_000) throw new AccountError("version", "La fecha del cobro no es válida. Revisá el reloj del dispositivo.");
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== occurredAt || time > Date.now() + 300_000) throw new AccountError("clock", "La fecha del cobro no es válida. Revisá el reloj del dispositivo.");
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.$transaction(async (tx) => {
@@ -32,7 +32,7 @@ export async function settleOfflineAccount(db: Db, account: AccountChange, settl
         const rows = await tx.$queryRaw<Array<{ operator_id: string | null }>>`SELECT operator_id FROM dining_tables WHERE id = ${account.tableId}::uuid FOR UPDATE`;
         if (!rows.length) throw new AccountError("missing", "La mesa no existe.");
         const sale = await tx.sale.findUnique({ where: { id: settlement.id }, select: { operatorId: true } });
-        if (!sale && shifts[0]?.id === settlement.expectedShiftId && time < shifts[0].opened_at.getTime()) throw new AccountError("version", "El cobro es anterior a la apertura de caja. Revisá el reloj del dispositivo.");
+        if (!sale && shifts[0]?.id === settlement.expectedShiftId && time < shifts[0].opened_at.getTime()) throw new AccountError("clock", "El cobro es anterior a la apertura de caja. Revisá el reloj del dispositivo.");
         if (sale ? sale.operatorId !== verified.operatorId : rows[0].operator_id !== null && rows[0].operator_id !== verified.operatorId) {
           throw new AccountError("operator", "El responsable de la cuenta cambió.");
         }
@@ -43,7 +43,7 @@ export async function settleOfflineAccount(db: Db, account: AccountChange, settl
           await tx.$queryRaw`SELECT id FROM inventory_recipes WHERE product_id IN (${Prisma.join(productIds.map((id) => Prisma.sql`${id}::uuid`))}) ORDER BY id FOR SHARE`;
           const recipes = await tx.inventoryRecipe.findMany({ where: { productId: { in: productIds } }, select: { id: true, productId: true, version: true } });
           const current = new Map(recipes.map((entry) => [entry.productId, entry]));
-          if (productIds.some((id) => (current.get(id)?.id ?? null) !== expected.get(id)!.recipeId || (current.get(id)?.version ?? null) !== expected.get(id)!.version)) throw new AccountError("version", "Una receta cambió desde la última conexión. Revisá la venta pendiente.");
+          if (productIds.some((id) => (current.get(id)?.id ?? null) !== expected.get(id)!.recipeId || (current.get(id)?.version ?? null) !== expected.get(id)!.version)) throw new AccountError("recipe", "Una receta cambió desde la última conexión. Revisá la venta pendiente.");
         }
         await saveTableAccountInTransaction(tx, account, verified.pinHash);
         return settleTableInTransaction(tx, settlement, verified, occurredAt);

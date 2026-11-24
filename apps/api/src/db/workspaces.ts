@@ -12,7 +12,7 @@ export async function listWorkspaces(userId: string, isAdmin: boolean): Promise<
   const workspaces = await centralDb.workspace.findMany({
     where: isAdmin ? {} : { status: "active", memberships: { some: { userId } } },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, status: true },
+    select: { id: true, name: true, status: true, storageMode: true },
   });
   return workspaces.map((workspace) => ({
     ...workspace,

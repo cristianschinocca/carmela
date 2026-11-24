@@ -6,7 +6,7 @@ import { parseSector, parseTable } from "./floor.js";
 type Db = ReturnType<typeof tenantDatabase>;
 type Sector = { id: string; label: string; description: string; limit: number; columns: number; start: number; minHeight: number; layout?: { x: number; y: number; width: number; height: number }; autoFit?: boolean };
 type Table = { id: string; name: string; area: string; x: number; y: number; slot: number | null; number: number };
-type FloorChange = { id: string; expectedVersion: number; sectors: Sector[]; tables: Table[] };
+export type FloorChange = { id: string; expectedVersion: number; sectors: Sector[]; tables: Table[] };
 const key = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9_-]{1,120}$/.test(value);
 const int = (value: unknown, min: number, max: number): value is number => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 export class FloorConflict extends Error {}

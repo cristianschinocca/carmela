@@ -14,7 +14,7 @@ const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.g
 const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 const monday = (date: Date) => addDays(date, -((date.getDay() + 6) % 7));
 
-export function WeeklySalesChart({ month, sales }: { month: Date; sales: SaleRecord[] }) {
+export function WeeklySalesChart({ month, sales, daily }: { month: Date; sales: Array<Pick<SaleRecord, "closedAt" | "total">>; daily?: Array<{ day: string; total: number; count: number }> }) {
   const initialDay = useMemo(() => {
     const today = new Date();
     return today.getFullYear() === month.getFullYear() && today.getMonth() === month.getMonth() ? today : month;
@@ -28,7 +28,9 @@ export function WeeklySalesChart({ month, sales }: { month: Date; sales: SaleRec
     const date = addDays(week, index);
     const inMonth = date.getMonth() === month.getMonth() && date.getFullYear() === month.getFullYear();
     const daySales = inMonth ? sales.filter((sale) => sameDay(new Date(sale.closedAt), date)) : [];
-    return { date, inMonth, total: daySales.reduce((sum, sale) => sum + sale.total, 0), count: daySales.length };
+    const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const aggregate = inMonth ? daily?.find((entry) => entry.day === dateKey) : undefined;
+    return { date, inMonth, total: daily ? aggregate?.total ?? 0 : daySales.reduce((sum, sale) => sum + sale.total, 0), count: daily ? aggregate?.count ?? 0 : daySales.length };
   });
   const selected = days.find((day) => sameDay(day.date, selectedDay));
   const moveWeek = (delta: number) => {

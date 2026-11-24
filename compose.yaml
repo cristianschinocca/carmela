@@ -21,13 +21,16 @@ services:
     depends_on:
       database:
         condition: service_healthy
+      database-runtime:
+        condition: service_completed_successfully
     environment:
       NODE_ENV: development
       PORT: "3001"
       BETTER_AUTH_URL: http://localhost:3001
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local_development_secret_replace_before_deploying_2026}
       FRONTEND_ORIGIN: http://localhost:${FRONTEND_PORT:-5174}
-      CONTROL_DATABASE_URL: postgres://carmela:${LOCAL_DB_PASSWORD:-carmela_dev_only}@database:5432/carmela_control
+      CONTROL_DATABASE_URL: postgres://mistro_runtime:${LOCAL_DB_PASSWORD:-carmela_dev_only}@database:5432/carmela_control
+      CONTROL_MIGRATION_DATABASE_URL: postgres://carmela:${LOCAL_DB_PASSWORD:-carmela_dev_only}@database:5432/carmela_control
       TENANT_DB_CARMELA_URL: postgres://carmela:${LOCAL_DB_PASSWORD:-carmela_dev_only}@database:5432/carmela_demo
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
@@ -37,8 +40,20 @@ services:
     command: >-
       sh -c "pnpm install --frozen-lockfile &&
       pnpm --filter @mistro/db generate &&
-      pnpm --filter @mistro/db migrate:deploy &&
+      CONTROL_DATABASE_URL="$${CONTROL_MIGRATION_DATABASE_URL}" pnpm --filter @mistro/db migrate:deploy &&
       exec pnpm --filter @mistro/api dev"
+
+  database-runtime:
+    image: postgres:17-alpine
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${LOCAL_DB_PASSWORD:-carmela_dev_only}
+    volumes:
+      - ./packages/db/docker/runtime.sql:/runtime.sql:ro
+    command: >-
+      sh -c 'psql -h database -U carmela -d carmela_control -v ON_ERROR_STOP=1 -v runtime_password="$$PGPASSWORD" -f /runtime.sql'
 
   frontend:
     build:

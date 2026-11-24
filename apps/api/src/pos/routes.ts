@@ -117,7 +117,7 @@ posRoutes.post("/offline-settlements", async (req, res, next) => {
     const result = await settleOfflineAccount(db, account, settlement, versions, req.body.occurredAt, { operatorId: account.operatorId, pinHash: employee.pinHash });
     return res.status(result.replayed ? 200 : 201).json(result);
   } catch (error) {
-    if (error instanceof AccountError || error instanceof SettlementError) return res.status(error.reason === "missing" ? 404 : 409).json({ error: error.message });
+    if (error instanceof AccountError || error instanceof SettlementError) return res.status(error.reason === "missing" ? 404 : 409).json({ error: error.message, code: error.reason });
     if (error && typeof error === "object" && "code" in error && error.code === "P2034") return res.status(409).json({ error: "La cuenta o el stock cambiaron. Revisá antes de sincronizar." });
     return next(error);
   }

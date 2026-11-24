@@ -3,7 +3,7 @@ import type { RemoteFloor } from "../floorClient";
 import type { ServerAccount, ServerEmployee, OfflineInventory } from "../serverAccountClient";
 import { openDatabase } from "./accountJournal";
 
-export type Snapshot = { floor: RemoteFloor; accounts: ServerAccount[]; products: CatalogProduct[]; employees: ServerEmployee[]; inventory?: OfflineInventory | null; savedAt: number; offlineSequence?: number };
+export type Snapshot = { floor: RemoteFloor; accounts: ServerAccount[]; products: CatalogProduct[]; employees: ServerEmployee[]; inventory?: OfflineInventory | null; savedAt: number; offlineSequence?: number; reconciliationRequired?: boolean };
 const keyFor = (userId: string, workspace: string) => JSON.stringify([userId, workspace]);
 async function access(userId: string, workspace: string, value?: Snapshot): Promise<Snapshot | null> {
   const db = await openDatabase();

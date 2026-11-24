@@ -346,7 +346,7 @@ export function App() {
                     ) : visiblePage === "Menú digital" ? (
                       <MenuAdminPage products={products} categories={categoryList} openMenu={openMenu} />
                     ) : visiblePage === "Reportes" ? (
-                      <SalesReports products={products} />
+                      <SalesReports products={products} userId={sessionMember!.id} />
                     ) : visiblePage === "Equipo" ? (
                       <ServerTeamManager key={sessionMember!.id} />
                     ) : visiblePage === "Superadmin" && isSuperadmin(sessionMember) ? (
@@ -371,7 +371,7 @@ export function App() {
           </motion.div>
         )}
       </AnimatePresence>
-      <PaidTablesDialog open={salesOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setSalesOpen(false)} />
+      <PaidTablesDialog userId={sessionMember?.id ?? ""} open={salesOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setSalesOpen(false)} />
       {cashLegacy ? <CashRegister mode={cashMode} open={cashOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => { setCashOpen(false); setCashLegacy(false); }} onToast={toast} expenses={cashExpenses} setExpenses={setCashExpenses} /> : <ConnectedCashRegister userId={sessionMember?.id ?? ""} open={cashOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setCashOpen(false)} onLocal={() => setCashLegacy(true)} />}
       <AnimatePresence>
         {notice && (

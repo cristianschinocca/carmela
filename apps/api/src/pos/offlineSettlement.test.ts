@@ -34,7 +34,7 @@ test("sincroniza cuenta y cobro de forma atómica y sin duplicados", { skip: !pr
     assert.equal((await db.diningTable.findUniqueOrThrow({ where: { id: table.id } })).version, 0);
     assert.equal(await db.tableAccountOperation.count({ where: { id: account.id } }), 0);
     assert.equal(await db.sale.count({ where: { id: payment.id } }), 0);
-    await assert.rejects(settleOfflineAccount(db, account, payment, [{ ...versions[0], version: 1 }], occurredAt, verified), (error) => error instanceof AccountError && error.reason === "version");
+    await assert.rejects(settleOfflineAccount(db, account, payment, [{ ...versions[0], version: 1 }], occurredAt, verified), (error) => error instanceof AccountError && error.reason === "recipe");
     assert.equal((await db.diningTable.findUniqueOrThrow({ where: { id: table.id } })).version, 0);
     assert.equal(await db.sale.count({ where: { id: payment.id } }), 0);
     const attempts = await Promise.allSettled([settleOfflineAccount(db, account, payment, versions, occurredAt, verified), settleOfflineAccount(db, account, payment, versions, occurredAt, verified)]);
@@ -52,7 +52,7 @@ test("sincroniza cuenta y cobro de forma atómica y sin duplicados", { skip: !pr
     assert.equal(await db.tableAccountOperation.count({ where: { id: excessive.id } }), 0);
     assert.equal(await db.sale.count({ where: { id: secondPayment.id } }), 0);
     await db.inventoryRecipe.update({ where: { id: recipe.id }, data: { version: { increment: 1 } } });
-    await assert.rejects(settleOfflineAccount(db, excessive, secondPayment, versions, occurredAt, verified), (error) => error instanceof AccountError && error.reason === "version");
+    await assert.rejects(settleOfflineAccount(db, excessive, secondPayment, versions, occurredAt, verified), (error) => error instanceof AccountError && error.reason === "recipe");
     assert.equal((await settleOfflineAccount(db, account, payment, versions, occurredAt, verified)).replayed, true);
     await db.inventoryRecipe.update({ where: { id: recipe.id }, data: { version: 0 } });
     const other = await db.employee.create({ data: { name: "Luis", role: "Mozo", active: true, pinHash: "other", pinLookup: randomUUID() } });

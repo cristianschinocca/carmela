@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import { centralDb } from "@mistro/db/central";
+import { SharedWorkspaceAccessError, withSharedWorkspace } from "../db/sharedWorkspace.js";
+import { hashPin } from "../team/employee.js";
+import { AccountError } from "./account.js";
+import { SettlementError } from "./settlement.js";
+import { OfflineTerminalError, settleSharedOfflineWithPin } from "./sharedOfflineSettlement.js";
+
+after(() => centralDb.$disconnect());
+
+test("sincroniza un cobro offline una vez y revierte cualquier conflicto", { skip: process.env.SHARED_OFFLINE_SETTLEMENT_TEST !== "1" }, async () => {
+  const a = <T>(work: Parameters<typeof withSharedWorkspace<T>>[4]) => withSharedWorkspace(centralDb, "offline-user-a", "offline-a", ["owner"], work);
+  const employee = randomUUID(), sector = randomUUID(), category = randomUUID(), product = randomUUID(), ingredient = randomUUID(), recipe = randomUUID(), table = randomUUID(), shift = randomUUID();
+  const terminal = { deviceId: randomUUID(), token: "a".repeat(64) }, pinHash = await hashPin("1937");
+  await a(async (tx) => {
+    await tx.sharedFloorImport.create({ data: { workspaceId: "offline-a", sourceHash: "x".repeat(64) } });
+    await tx.sharedInventoryImport.create({ data: { workspaceId: "offline-a", sourceHash: "x".repeat(64) } });
+    await tx.sharedOperationsImport.create({ data: { workspaceId: "offline-a", sourceHash: "x".repeat(64) } });
+    await tx.sharedEmployee.create({ data: { id: employee, workspaceId: "offline-a", legacyId: 1, name: "Ana", role: "Mozo", pinHash } });
+    await tx.sharedFloorSector.create({ data: { id: sector, workspaceId: "offline-a", name: "Salón" } });
+    await tx.sharedDiningTable.create({ data: { id: table, workspaceId: "offline-a", sectorId: sector, number: 1 } });
+    await tx.sharedCatalogCategory.create({ data: { id: category, workspaceId: "offline-a", name: "Café" } });
+    await tx.sharedCatalogProduct.create({ data: { id: product, workspaceId: "offline-a", categoryId: category, legacyId: 1, name: "Café", price: 1000 } });
+    await tx.sharedInventoryIngredient.create({ data: { id: ingredient, workspaceId: "offline-a", name: "Leche", unit: "l", quantity: 1 } });
+    await tx.sharedInventoryRecipe.create({ data: { id: recipe, workspaceId: "offline-a", productId: product, name: "Café" } });
+    await tx.sharedInventoryRecipeLine.create({ data: { workspaceId: "offline-a", recipeId: recipe, ingredientId: ingredient, quantity: 200, unit: "ml" } });
+    await tx.sharedCashShift.create({ data: { id: shift, workspaceId: "offline-a", openingAmount: 0, openedBy: "test", openedAt: new Date(Date.now() - 60_000) } });
+    await tx.sharedOfflineTerminal.create({ data: { workspaceId: "offline-a", deviceId: terminal.deviceId, tokenHash: createHash("sha256").update(terminal.token).digest("hex"), registeredBy: "test" } });
+  });
+  const account = { id: randomUUID(), tableId: table, expectedVersion: 0, guests: 2, billRequested: false, discount: 0, operatorId: employee, items: [{ id: randomUUID(), productId: product, quantity: 2, unitPrice: 1000, unitDiscount: 0, note: "" }] };
+  const payment = { id: randomUUID(), tableId: table, expectedVersion: 1, payment: "Efectivo" as const, expectedShiftId: shift };
+  const occurredAt = new Date().toISOString(), versions = [{ productId: product, recipeId: recipe, version: 0 }];
+  const sync = () => settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", account, payment, versions, occurredAt, terminal, "1937");
+  await assert.rejects(settleSharedOfflineWithPin(centralDb, "offline-user-b", "offline-a", account, payment, versions, occurredAt, terminal, "1937"), SharedWorkspaceAccessError);
+  assert.equal((await settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", account, payment, versions, occurredAt, terminal, "0000")).status, "invalid");
+  await assert.rejects(settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", account, payment, versions, occurredAt, { ...terminal, token: "b".repeat(64) }, "1937"), OfflineTerminalError);
+  await assert.rejects(settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", account, payment, versions, new Date(Date.now() - 120_000).toISOString(), terminal, "1937"), (error) => error instanceof AccountError && error.reason === "clock");
+  await assert.rejects(settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", account, payment, [{ ...versions[0], version: 1 }], occurredAt, terminal, "1937"), (error) => error instanceof AccountError && error.reason === "recipe");
+  await assert.rejects(settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", account, { ...payment, expectedShiftId: randomUUID() }, versions, occurredAt, terminal, "1937"), (error) => error instanceof SettlementError && error.reason === "cash");
+  assert.equal(await a((tx) => tx.sharedTableAccountOperation.count()), 0);
+  assert.equal(await a((tx) => tx.sharedSale.count()), 0);
+  const results = await Promise.all([sync(), sync()]);
+  assert.deepEqual(results.map((row) => row.status === "completed" && row.replayed).sort(), [false, true]);
+  assert.equal((await a((tx) => tx.sharedInventoryIngredient.findUniqueOrThrow({ where: { id: ingredient } }))).quantity.toString(), "0.6");
+  assert.equal((await a((tx) => tx.sharedSale.findFirstOrThrow())).createdAt.toISOString(), occurredAt);
+  assert.equal(await a((tx) => tx.sharedSale.count()), 1);
+  await assert.rejects(settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", { ...account, guests: 3 }, payment, versions, occurredAt, terminal, "1937"), (error) => error instanceof AccountError && error.reason === "idempotency");
+  const second = randomUUID();
+  await a((tx) => tx.sharedDiningTable.create({ data: { id: second, workspaceId: "offline-a", sectorId: sector, number: 2 } }));
+  const excessive = { ...account, id: randomUUID(), tableId: second, items: [{ ...account.items[0], id: randomUUID(), quantity: 4 }] };
+  await assert.rejects(settleSharedOfflineWithPin(centralDb, "offline-user-a", "offline-a", excessive, { ...payment, id: randomUUID(), tableId: second }, versions, occurredAt, terminal, "1937"), (error) => error instanceof SettlementError && error.reason === "stock");
+  assert.equal((await a((tx) => tx.sharedDiningTable.findUniqueOrThrow({ where: { id: second } }))).version, 0);
+  assert.equal(await a((tx) => tx.sharedTableAccountOperation.count({ where: { id: excessive.id } })), 0);
+});

@@ -60,6 +60,9 @@ export function ConnectedTablePOS({ userId, offline, products, categories, onToa
     localStorage.setItem(lastKey, workspace);
     const prepare = async (remote: RemoteFloor | null, localOnly = false) => {
       if (!active) return;
+      if (!localOnly && remote && !remote.initialized && workspaces.find((item) => item.id === workspace)?.storageMode === "shared") {
+        throw new Error("El plano de esta cafetería todavía no está preparado en el servidor. No se abrirán cuentas locales.");
+      }
       if (await saleJournal.hasOtherUser(userId, workspace)) { if (active) { setError("Hay cobros de otra sesión pendientes en esta PC. Iniciá esa sesión y sincronizalos antes de continuar."); setLoading(false); } return; }
       if (!active) return;
       if (localOnly) {
@@ -67,6 +70,7 @@ export function ConnectedTablePOS({ userId, offline, products, categories, onToa
           const snapshot = await posSnapshot.load(userId, workspace);
           if (!active) return;
           if (!snapshot) { setError("No hay una copia local del punto de venta. Conectate una vez antes de operar sin internet."); setLoading(false); return; }
+          if (snapshot.reconciliationRequired) { setError("Hay una revisión de stock pendiente. Conectate y sincronizá los cobros antes de seguir operando."); setLoading(false); return; }
           const [pendingIds, sales] = await Promise.all([accountJournal.list(userId, workspace), saleJournal.list(userId, workspace)]);
           if (!active) return;
           const tables = snapshot.floor.tables.map((table) => ({ ...table, guests: 2, discount: 0, billRequested: false, items: [], slot: table.slot ?? undefined }));
@@ -121,7 +125,7 @@ export function ConnectedTablePOS({ userId, offline, products, categories, onToa
     if (offline || networkOffline) void prepare(null, true);
     else void floorClient.load(workspace).then(async (remote) => { const pending = await saleJournal.list(userId, workspace); if (!active) return; if (pending.length) { setOfflineSales(pending); setLoading(false); return; } setOfflineSales(null); if (remote.initialized) localStorage.setItem(serverModeKey, "1"); if (remote.initialized && (localStorage.getItem(dirtyKey) === "1" || localStorage.getItem(`${floorKey}.request`))) throw new Error("Hay cambios locales del plano pendientes. Resolvélos antes de abrir las cuentas del servidor."); return prepare(remote); }).catch((reason: unknown) => { if (active) { if (reason instanceof TypeError) void prepare(null, true); else { setError(reason instanceof Error ? reason.message : "No se pudo cargar el plano."); setLoading(false); } } });
     return () => { active = false; };
-  }, [workspace, offline, networkOffline, userId, lastKey, revision, workspaces.length]);
+  }, [workspace, offline, networkOffline, userId, lastKey, revision, workspaces]);
   useEffect(() => {
     let active = true;
     setTeam(null); setTeamError("");

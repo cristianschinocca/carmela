@@ -5,7 +5,7 @@ import { validId } from "../catalog/validation.js";
 type Db = ReturnType<typeof tenantDatabase>;
 type Item = { id: string; productId: string; quantity: number; unitPrice: number; unitDiscount: number; note: string };
 export type AccountChange = { id: string; tableId: string; expectedVersion: number; guests: number; billRequested: boolean; discount: number; operatorId?: string | null; items: Item[] };
-export class AccountError extends Error { constructor(public readonly reason: "missing" | "version" | "idempotency" | "product" | "operator", message: string) { super(message); } }
+export class AccountError extends Error { constructor(public readonly reason: "missing" | "version" | "idempotency" | "product" | "operator" | "recipe" | "clock", message: string) { super(message); } }
 const integer = (value: unknown, max: number): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max;
 
 export function parseAccountChange(value: unknown): AccountChange | null {

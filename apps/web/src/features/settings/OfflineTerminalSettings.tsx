@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
 import { Laptop, LoaderCircle } from "lucide-react";
 import { catalogClient, type CatalogWorkspace } from "../catalog/catalogClient";
+import { loadTerminalIdentity, terminalIdentityKey, type TerminalIdentity } from "../../pos/offline/terminalIdentity";
 
-type Identity = { deviceId: string; token: string };
+type Identity = TerminalIdentity;
 type Status = { registered: boolean; isCurrent: boolean; registeredAt: string | null };
-const identityKey = (workspace: string) => `mistro.offline-terminal.${encodeURIComponent(workspace)}`;
-function loadIdentity(key: string): Identity | null {
-  try { const value = JSON.parse(localStorage.getItem(key) ?? "null") as Identity | null; return value && typeof value.deviceId === "string" && /^[a-f0-9]{64}$/.test(value.token) ? value : null; } catch { return null; }
-}
 function createIdentity(): Identity {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return { deviceId: crypto.randomUUID(), token: Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("") };
@@ -44,7 +41,7 @@ export function OfflineTerminalSettings({ userId }: { userId: string }) {
     let active = true;
     if (!workspace) return;
     setStatus(null); setError(""); setLoading(true);
-    void request(workspace, loadIdentity(identityKey(workspace)), "GET")
+    void request(workspace, loadTerminalIdentity(workspace), "GET")
       .then((value) => { if (active) setStatus(value); })
       .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "No se pudo consultar la terminal."); })
       .finally(() => { if (active) setLoading(false); });
@@ -54,8 +51,8 @@ export function OfflineTerminalSettings({ userId }: { userId: string }) {
     if (!workspace || busy) return;
     setBusy(true); setError("");
     try {
-      const key = identityKey(workspace);
-      const identity = loadIdentity(key) ?? createIdentity();
+      const key = terminalIdentityKey(workspace);
+      const identity = loadTerminalIdentity(workspace) ?? createIdentity();
       localStorage.setItem(key, JSON.stringify(identity));
       setStatus(await request(workspace, identity, "POST"));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo registrar esta PC."); }
