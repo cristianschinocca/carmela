@@ -23,12 +23,15 @@ export async function saveSharedAccountInTransaction(tx: Prisma.TransactionClien
     if (!operator || operator.pinHash !== verifiedPinHash) throw new AccountError("operator", "El responsable o su código cambió. Volvé a verificar.");
     if (previous) return { version: previous.resultVersion, replayed: true };
     if (tables[0].version !== input.expectedVersion) throw new AccountError("version", "La mesa cambió. Actualizá antes de guardar.");
-    if (tables[0].operator_id && tables[0].operator_id !== operatorId) throw new AccountError("operator", "La cuenta tiene otro responsable.");
+    if (tables[0].operator_id && tables[0].operator_id !== operatorId) {
+      const existing = await tx.sharedDiningTable.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId, id: input.tableId } }, select: { sector: { select: { kind: true } }, _count: { select: { items: true } } } });
+      if (existing.sector.kind === "counter" || existing._count.items) throw new AccountError("operator", "La cuenta tiene otro responsable.");
+    }
     const productIds = [...new Set(input.items.map((item) => item.productId))];
     if (productIds.length && await tx.sharedCatalogProduct.count({ where: { id: { in: productIds } } }) !== productIds.length) throw new AccountError("product", "Un producto ya no existe en el catálogo.");
     await tx.sharedDiningTableItem.deleteMany({ where: { tableId: input.tableId } });
     if (input.items.length) await tx.sharedDiningTableItem.createMany({ data: input.items.map((item) => ({ ...item, workspaceId, tableId: input.tableId })) });
-    const table = await tx.sharedDiningTable.update({ where: { id: input.tableId }, data: { guests: input.guests, billRequested: input.billRequested, discount: input.discount, operatorId, version: { increment: 1 } } });
+    const table = await tx.sharedDiningTable.update({ where: { id: input.tableId }, data: { guests: input.items.length ? input.guests : 0, billRequested: input.items.length ? input.billRequested : false, discount: input.items.length ? input.discount : 0, operatorId: input.items.length ? operatorId : null, version: { increment: 1 } } });
     await tx.sharedTableAccountOperation.create({ data: { workspaceId, id: input.id, tableId: input.tableId, payloadHash: hash, resultVersion: table.version } });
     return { version: table.version, replayed: false };
 }

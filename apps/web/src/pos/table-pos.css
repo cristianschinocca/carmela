@@ -1,4 +1,7 @@
 /* Cuenta de mesa: catálogo compacto y cuenta en un mismo espacio de trabajo. */
+.pos-account-backdrop{position:fixed;inset:0;z-index:79;background:rgba(25,27,28,.48);backdrop-filter:blur(6px)}
+html[data-theme='dark'] .pos-account-backdrop{background:rgba(0,0,0,.58)}
+.pos-account-backdrop>.modal-scrim,html[data-theme='dark'] .pos-account-backdrop>.modal-scrim{background:transparent;backdrop-filter:none}
 .account-dialog-scrim{width:100vw;background:rgba(25,27,28,.48);padding:20px}
 html[data-theme='dark'] .account-dialog-scrim{background:rgba(0,0,0,.64)}
 .account-dialog-scrim .table-account-drawer{position:relative;inset:auto;z-index:auto;width:min(1480px,calc(100vw - 40px));height:min(840px,calc(100dvh - 40px));max-height:calc(100dvh - 40px);padding:22px 24px;overflow:hidden}

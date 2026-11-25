@@ -49,7 +49,14 @@ test("caja compartida mantiene saldos, idempotencia y aislamiento", { skip: proc
   } finally { await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
   const stale = parseCashOperation({ id: randomUUID(), action: "close", shiftId: opened.shiftId, expectedVersion: 0, countedAmount: 4000, differenceReason: "" })!;
   await assert.rejects(sharedCashOperation(centralDb, "cash-user-a", "cash-a", stale), CashConflict);
-  const close = parseCashOperation({ ...stale, id: randomUUID(), expectedVersion: 1 })!;
+  const difference = parseCashOperation({ ...stale, id: randomUUID(), expectedVersion: 1, countedAmount: 3900 })!;
+  await assert.rejects(sharedCashOperation(centralDb, "cash-user-a", "cash-a", difference), /motivo de la diferencia/);
+  assert.equal((await readSharedCash(centralDb, "cash-user-a", "cash-a"))?.expectedAmount, "4000");
+  const close = parseCashOperation({ ...difference, id: randomUUID(), differenceReason: "Diferencia de conteo" })!;
   assert.equal((await sharedCashOperation(centralDb, "cash-user-a", "cash-a", close)).version, 2);
   assert.equal(await readSharedCash(centralDb, "cash-user-a", "cash-a"), null);
+  const closed = await a((tx) => tx.sharedCashShift.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId: "cash-a", id: opened.shiftId } } }));
+  assert.equal(closed.expectedAmount, 4000n);
+  assert.equal(closed.countedAmount, 3900n);
+  assert.equal(closed.differenceReason, "Diferencia de conteo");
 });

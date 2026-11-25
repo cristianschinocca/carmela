@@ -94,8 +94,12 @@ export function App() {
     if (hasPendingSignOut()) {
       setSessionLoading(false);
       void finishSignOut();
+    } else if (!navigator.onLine) {
+      setSessionLoading(false);
     } else {
-      void authClient.getSession().then(({ data }) => {
+      let timeout: ReturnType<typeof setTimeout>;
+      const sessionTimeout = new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("Tiempo de conexión agotado")), 5000); });
+      void Promise.race([authClient.getSession(), sessionTimeout]).then(({ data }) => {
         if (active) {
           setSessionMember(data?.user ?? null);
           if (isSuperadmin(data?.user ?? null)) setPage("Superadmin");
@@ -103,6 +107,7 @@ export function App() {
       }).catch(() => {
         if (active) setSessionMember(null);
       }).finally(() => {
+        clearTimeout(timeout);
         if (active) setSessionLoading(false);
       });
     }
@@ -297,7 +302,7 @@ export function App() {
                                     : visiblePage === "Fichaje"
                                         ? "Entradas, salidas y personal en turno."
                                         : visiblePage === "Reportes"
-                                          ? "Ventas, cubiertos y productos por mes."
+                                          ? "Ventas, cubiertos y productos por período."
                                           : "Todo en su lugar, para que puedas enfocarte en tu café."}
                         </p>
                       </div>

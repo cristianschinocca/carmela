@@ -14,6 +14,8 @@ import { KEY, SECTORS_KEY, loadInitialFloor, loadSectors, type Sector, type Tabl
 import { floorClient, type RemoteFloor } from "./floorClient";
 import { saleJournal, type OfflineSale } from "./offline/saleJournal";
 import { OfflineSalesRecovery } from "./OfflineSalesRecovery";
+import { TransferRecovery } from "./TransferRecovery";
+import { transferKey } from "./serverAccountClient";
 
 type Props = { userId: string; offline: boolean; products: Product[]; categories: string[]; onToast: (message: string) => void; onStockChange: (stock: Stock) => void };
 const offlineTeam: PosTeam = {
@@ -31,10 +33,21 @@ export function ConnectedTablePOS({ userId, offline, products, categories, onToa
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [networkOffline, setNetworkOffline] = useState(false);
+  const [connectionLost, setConnectionLost] = useState(!navigator.onLine);
   const [revision, setRevision] = useState(0);
   const [openCounterKey, setOpenCounterKey] = useState<string | null>(null);
   const [offlineSales, setOfflineSales] = useState<OfflineSale[] | null>(null);
   const lastKey = `mistro.pos.workspace.${userId}`;
+  useEffect(() => {
+    const lost = () => setConnectionLost(true);
+    window.addEventListener("offline", lost);
+    return () => window.removeEventListener("offline", lost);
+  }, []);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (workspace && event.key === transferKey(workspace)) setRevision((value) => value + 1); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [workspace]);
   useEffect(() => {
     let active = true;
     if (offline) { const last = localStorage.getItem(lastKey); if (last) setWorkspace(last); else { setError("No hay una copia local del punto de venta. Conectate una vez antes de operar sin internet."); setLoading(false); } return; }
@@ -133,14 +146,17 @@ export function ConnectedTablePOS({ userId, offline, products, categories, onToa
     void loadPosTeam(ready.workspace).then((result) => { if (active) setTeam(result); }).catch(() => { if (active) setTeamError("No se pudo cargar el equipo. Comprobá la conexión y volvé a intentar."); });
     return () => { active = false; };
   }, [ready?.workspace, ready?.localOnly, revision]);
+  if (workspace && localStorage.getItem(transferKey(workspace))) return <TransferRecovery key={`${workspace}-${revision}`} userId={userId} workspace={workspace} onResolved={() => { setReady(null); setRevision((v) => v + 1); }} />;
   if (workspace && pendingSettlements(userId, workspace).length) return <SettlementRecovery key={`${workspace}-${revision}`} userId={userId} workspace={workspace} onResolved={() => setRevision((v) => v + 1)} />;
   if (offlineSales && !offline && !networkOffline) return <OfflineSalesRecovery key={`${workspace}-${revision}`} initial={offlineSales} onResolved={() => { setOfflineSales(null); setRevision((v) => v + 1); }} />;
   return <div className="grid gap-2">
     {!offline && workspaces.length > 1 && <label className="text-sm">Cafetería <select value={workspace} onChange={(event) => { setReady(null); setWorkspace(event.target.value); }}><option value="">Seleccionar cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+    {connectionLost && !ready?.serverView?.offline && ready?.serverView && <p role="status" className="text-xs text-amber-500">Sin conexión. Los cambios se guardarán en este dispositivo y deberán verificarse al reconectar.</p>}
+    {connectionLost && !ready?.serverView?.offline && ready?.serverView && <button type="button" className="button w-fit" onClick={() => { setConnectionLost(false); setRevision((v) => v + 1); }}>Reconectar</button>}
     {loading && <p role="status">Cargando plano…</p>}
     {error && <p role="alert">{error} {!offline && <button type="button" className="button" onClick={() => setRevision((v) => v + 1)}>Reintentar</button>}</p>}
     {teamError && <p role="alert">{teamError} <button type="button" className="button" onClick={() => setRevision((v) => v + 1)}>Reintentar</button></p>}
     {ready && !ready.localOnly && !team && !teamError && <p role="status">Cargando equipo…</p>}
-    {ready && (ready.localOnly || team) && <>{ready.localOnly && !ready.serverView && !offline && <p role="status" className="text-xs text-amber-500">Sin conexión: podés consultar el plano, pero todavía no es posible verificar los códigos del equipo del servidor.</p>}{ready.dirty && !ready.localOnly && <p role="status" className="text-xs text-amber-500">Hay cambios locales pendientes. Abrí las opciones y guardá el plano para sincronizarlos.</p>}<p className="text-xs text-[var(--muted)]">{ready.serverView?.offline ? `Sin conexión · Copia del ${new Date(ready.serverView.snapshotAt!).toLocaleString("es-AR")}. Los cobros quedan pendientes de verificación y sincronización; el plano puede no reflejar otras terminales.` : ready.serverView ? `${ready.serverView.pendingIds.length ? `${ready.serverView.pendingIds.length} mesa(s) con cambios pendientes. ` : ""}Las cuentas y los cobros se guardan en el servidor.` : "Las cuentas y los cobros permanecen en este dispositivo."}</p>{ready.serverView?.offline && <p className="text-xs text-[var(--muted)]">{ready.serverView.inventory ? ready.serverView.inventory.cash ? `Efectivo esperado en esta PC: ${cashAmount(ready.serverView.inventory.cash.expectedAmount)}. ${ready.serverView.pendingSales ?? 0} cobro(s) pendiente(s) de sincronizar. Las existencias pueden haber cambiado en el servidor.` : "La última copia no tenía una caja abierta." : "No hay una copia reciente de caja y stock; conectate para actualizarla."}</p>}{ready.serverView?.offline && !offline && <button type="button" className="button w-fit" onClick={() => setRevision((v) => v + 1)}>Reconectar</button>}<TablePOS openCounterKey={openCounterKey} onCounterOpened={(key) => { setOpenCounterKey(key); setRevision((v) => v + 1); }} onCounterHandled={() => setOpenCounterKey(null)} serverView={ready.serverView && { ...ready.serverView, onRefresh: () => { setReady(null); setRevision((v) => v + 1); } }} teamAccess={ready.localOnly ? offlineTeam : team ?? undefined} key={`${ready.workspace}-${ready.localOnly}`} products={products} categories={categories} onToast={onToast} onStockChange={onStockChange} floorKey={ready.floorKey} sectorsKey={ready.sectorsKey} initialTables={ready.tables} initialSectors={ready.sectors} initialFloorVersion={ready.version} initialUnsynced={ready.dirty && !ready.localOnly} serverWorkspace={ready.localOnly ? undefined : ready.workspace} onLocalFloorSave={(version) => { localStorage.setItem(`${ready.floorKey}.version`, String(version)); if (ready.localOnly) localStorage.setItem(`${ready.floorKey}.pending`, "1"); else localStorage.removeItem(`${ready.floorKey}.pending`); if (ready.serverView) setRevision((v) => v + 1); }} /></>}
+    {ready && (ready.localOnly || team) && <>{ready.localOnly && !ready.serverView && !offline && <p role="status" className="text-xs text-amber-500">Sin conexión: podés consultar el plano, pero todavía no es posible verificar los códigos del equipo del servidor.</p>}{ready.dirty && !ready.localOnly && <p role="status" className="text-xs text-amber-500">Hay cambios locales pendientes. Abrí las opciones y guardá el plano para sincronizarlos.</p>}<p className="text-xs text-[var(--muted)]">{ready.serverView?.offline ? `Sin conexión · Copia del ${new Date(ready.serverView.snapshotAt!).toLocaleString("es-AR")}. Los cobros quedan pendientes de verificación y sincronización; el plano puede no reflejar otras terminales.` : ready.serverView ? `${ready.serverView.pendingIds.length ? `${ready.serverView.pendingIds.length} mesa(s) con cambios pendientes. ` : ""}Las cuentas y los cobros se guardan en el servidor.` : "Las cuentas y los cobros permanecen en este dispositivo."}</p>{ready.serverView?.offline && <p className="text-xs text-[var(--muted)]">{ready.serverView.inventory ? ready.serverView.inventory.cash ? `Efectivo esperado en esta PC: ${cashAmount(ready.serverView.inventory.cash.expectedAmount)}. ${ready.serverView.pendingSales ?? 0} cobro(s) pendiente(s) de sincronizar. Las existencias pueden haber cambiado en el servidor.` : "La última copia no tenía una caja abierta." : "No hay una copia reciente de caja y stock; conectate para actualizarla."}</p>}{ready.serverView?.offline && !offline && <button type="button" className="button w-fit" onClick={() => setRevision((v) => v + 1)}>Reconectar</button>}<TablePOS openCounterKey={openCounterKey} onCounterOpened={(key) => { setOpenCounterKey(key); setRevision((v) => v + 1); }} onCounterHandled={() => setOpenCounterKey(null)} serverView={ready.serverView && { ...ready.serverView, offline: ready.serverView.offline || connectionLost, onRefresh: () => { setReady(null); setRevision((v) => v + 1); } }} teamAccess={ready.localOnly ? offlineTeam : team ?? undefined} key={`${ready.workspace}-${ready.localOnly}`} products={products} categories={categories} onToast={onToast} onStockChange={onStockChange} floorKey={ready.floorKey} sectorsKey={ready.sectorsKey} initialTables={ready.tables} initialSectors={ready.sectors} initialFloorVersion={ready.version} initialUnsynced={ready.dirty && !ready.localOnly} serverWorkspace={ready.localOnly ? undefined : ready.workspace} onLocalFloorSave={(version) => { localStorage.setItem(`${ready.floorKey}.version`, String(version)); if (ready.localOnly) localStorage.setItem(`${ready.floorKey}.pending`, "1"); else localStorage.removeItem(`${ready.floorKey}.pending`); if (ready.serverView) setRevision((v) => v + 1); }} /></>}
   </div>;
 }

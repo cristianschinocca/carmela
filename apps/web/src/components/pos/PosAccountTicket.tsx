@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
+import type { ReactNode } from "react";
 import { ArrowRightLeft, BadgePercent, Check, Minus, MoveRight, Pencil, Plus, ReceiptText, Trash2, X } from "lucide-react";
 import { money, type Product } from "../../data";
 import { fadeUp } from "../../motion";
@@ -25,12 +26,15 @@ type Props = {
   discount: number;
   total: number;
   onOpenPayment: () => void;
+  allowMove?: boolean;
+  checkoutDisabled?: boolean;
+  saveAction?: ReactNode;
 };
 
 export default function PosAccountTicket({
   table, lines, selectedLineId, onSelectLine, onEditLine, onChangeQuantity,
   onMoveTable, onToggleBill, onClearTable, discountOpen, onDiscountOpenChange,
-  confirmClear, onConfirmClearChange, onDiscountChange, subtotal, discount, total, onOpenPayment,
+  confirmClear, onConfirmClearChange, onDiscountChange, subtotal, discount, total, onOpenPayment, allowMove = true, checkoutDisabled = false, saveAction,
 }: Props) {
   const itemCount = lines.reduce((sum, { line }) => sum + line.quantity, 0);
   const selectedLine = lines.find(({ line }) => line.id === selectedLineId)?.line;
@@ -65,8 +69,8 @@ export default function PosAccountTicket({
       </div>
       <div className="ticket-actions" role="toolbar" aria-label="Acciones de la cuenta">
         <button type="button" aria-label="Aclaración del artículo seleccionado" title="Aclaración del artículo seleccionado" disabled={!selectedLine} onClick={() => selectedLine && onEditLine(selectedLine)}><Pencil size={16} /></button>
-        <button type="button" aria-label="Mover artículo seleccionado" title="Mover artículo seleccionado" disabled={!selectedLine} onClick={() => selectedLine && onEditLine(selectedLine, "move")}><ArrowRightLeft size={16} /></button>
-        <button type="button" aria-label="Mover cuenta a otra mesa" title="Mover cuenta a otra mesa" disabled={!lines.length} onClick={onMoveTable}><MoveRight size={17} /></button>
+        <button type="button" aria-label="Mover artículo seleccionado" title={allowMove ? "Mover artículo seleccionado" : "Disponible cuando se conecte el traslado de artículos"} disabled={!allowMove || !selectedLine} onClick={() => selectedLine && onEditLine(selectedLine, "move")}><ArrowRightLeft size={16} /></button>
+        <button type="button" aria-label="Mover cuenta a otra mesa" title={allowMove ? "Mover cuenta a otra mesa" : "Disponible cuando se conecte el traslado de cuentas"} disabled={!allowMove || !lines.length} onClick={onMoveTable}><MoveRight size={17} /></button>
         <button type="button" aria-label="Descuento" title="Descuento" aria-expanded={discountOpen} aria-controls="ticket-discount" disabled={!subtotal} className={discountOpen || discount > 0 ? "active" : ""} onClick={() => onDiscountOpenChange(!discountOpen)}><BadgePercent size={17} /></button>
         <button type="button" aria-label={table.billRequested ? "Volver a consumo" : "Entregar cuenta"} title={table.billRequested ? "Volver a consumo" : "Entregar cuenta"} disabled={!itemCount} className={table.billRequested ? "active" : ""} onClick={onToggleBill}><ReceiptText size={17} /></button>
         <button type="button" aria-label="Vaciar mesa" title="Vaciar mesa" disabled={!lines.length} onClick={() => onConfirmClearChange(true)}><Trash2 size={16} /></button>
@@ -85,7 +89,8 @@ export default function PosAccountTicket({
         {discount > 0 && <span className="discount-line">Descuento <b>− {money(discount)}</b></span>}
         <strong>Total <b>{money(total)}</b></strong>
       </div>
-      <button className="button primary full" disabled={!itemCount} onClick={onOpenPayment}><Check size={17} /> Cobrar y cerrar {total > 0 && money(total)}</button>
+      {saveAction}
+      <button className="button primary full" disabled={!itemCount || checkoutDisabled} onClick={onOpenPayment}><Check size={17} /> Cobrar y cerrar {total > 0 && money(total)}</button>
     </aside>
   );
 }

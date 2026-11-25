@@ -64,6 +64,10 @@ test("flujo compartido integra equipo, catálogo, inventario, mesas y caja", { s
     assert.deepEqual(storedSale.items, [{ productId: product.id, name: "Tostado", category: "Comidas", quantity: 2, unitPrice: 1000, unitDiscount: 0, note: "" }]);
     await withSharedWorkspace(centralDb, "flow-user-b", "flow-b", ["owner"], (tx) => tx.sharedSale.create({ data: { workspaceId: "flow-b", id: randomUUID(), tableId: randomUUID(), tableName: "Otra cafetería", payloadHash: "z".repeat(64), guests: 8, subtotal: 999999, discount: 0, total: 999999, payment: "Efectivo", items: [] } }));
     const start = new Date(Date.now() - 60_000).toISOString(), end = new Date(Date.now() + 60_000).toISOString();
+    const summaryPath = `/pos/sales/summary?from=${encodeURIComponent(start)}&to=${encodeURIComponent(end)}`;
+    assert.deepEqual(await expect<{ total: string; count: string; covers: string }>(await request("GET", summaryPath), 200), { total: "1900", count: "1", covers: "2" });
+    assert.equal((await request("GET", summaryPath, undefined, "b")).status, 404);
+    assert.equal((await request("GET", "/pos/sales/summary?from=2026-01-01&to=2026-01-05")).status, 400);
     const salesPath = `/pos/sales?from=${encodeURIComponent(start)}&to=${encodeURIComponent(end)}`;
     const sales = await expect<{ items: Array<{ id: string; total: string }> }>(await request("GET", salesPath), 200);
     assert.equal(sales.items.find((item) => item.id === sale.id)?.total, "1900");

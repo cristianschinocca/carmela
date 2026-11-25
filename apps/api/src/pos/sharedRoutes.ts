@@ -5,19 +5,21 @@ import { validId } from "../catalog/validation.js";
 import { parseTerminal } from "../offline/terminal.js";
 import { AccountError, parseAccountChange } from "./account.js";
 import { parseAccountBatch } from "./accountBatch.js";
+import { verifySharedEmployeeCodes } from "../team/sharedVerify.js";
+import { reconcileSharedAccountBatch, saveSharedAccountBatch } from "./sharedAccountBatch.js";
+import { changeSharedOperator } from "./sharedOperatorChange.js";
 import { CounterError, parseCounterOpen } from "./counter.js";
 import { FloorConflict, parseFloor } from "./floorSync.js";
 import { parseRecipeVersions } from "./offlineSettlement.js";
 import { parseSettlement, SettlementError } from "./settlement.js";
 import { saveSharedAccountWithPin } from "./sharedAccountWithPin.js";
-import { saveSharedAccountBatch } from "./sharedAccountBatch.js";
 import { readSharedAccounts } from "./sharedAccountsRead.js";
 import { openSharedCounter } from "./sharedCounter.js";
 import { readSharedFloor, saveSharedFloor } from "./sharedFloorSync.js";
 import { OfflineTerminalError, settleSharedOfflineWithPin } from "./sharedOfflineSettlement.js";
 import { readSharedOfflineInventory } from "./sharedOfflineSnapshot.js";
 import { reconcileSharedSettlement, settleSharedTableWithPin } from "./sharedSettlement.js";
-import { readSharedSalesReport } from "./sharedSalesReport.js";
+import { readSharedSalesReport, readSharedSalesSummary } from "./sharedSalesReport.js";
 
 type Dependencies = { getSession: (cookie: string | undefined) => Promise<{ user: { id: string; banned?: boolean | null } } | null>; allowedOrigin: (origin: string | undefined) => boolean };
 const pinValid = (pin: unknown): pin is string => typeof pin === "string" && /^\d{4}$/.test(pin);
@@ -51,6 +53,12 @@ export function createSharedPosRoutes(deps: Dependencies) {
     return res.status(value.replayed ? 200 : 201).json(body);
   };
   routes.get("/accounts", async (_req, res, next) => { try { return res.json(await readSharedAccounts(...context(res))); } catch (error) { return next(error); } });
+  routes.get("/sales/summary", async (req, res, next) => {
+    const from = typeof req.query.from === "string" ? new Date(req.query.from) : null;
+    const to = typeof req.query.to === "string" ? new Date(req.query.to) : null;
+    if (!from || !to || !Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from || to.getTime() - from.getTime() > 48 * 60 * 60 * 1000) return res.status(400).json({ error: "El período del resumen no es válido." });
+    try { return res.json(await readSharedSalesSummary(res.locals.actor as string, res.locals.workspace as string, from, to)); } catch (error) { return next(error); }
+  });
   routes.get("/sales/report", async (req, res, next) => {
     const from = typeof req.query.from === "string" ? new Date(req.query.from) : null;
     const to = typeof req.query.to === "string" ? new Date(req.query.to) : null;
@@ -86,8 +94,29 @@ export function createSharedPosRoutes(deps: Dependencies) {
     try { return result(res, await saveSharedAccountWithPin(...context(res), input, req.body.employeePin)); } catch (error) { return next(error); }
   });
   routes.put("/account-transfers", async (req, res, next) => {
-    const input = parseAccountBatch(req.body); if (!input) return res.status(400).json({ error: "Datos de traslado inválidos." });
-    try { const value = await saveSharedAccountBatch(...context(res), input); return res.status(value.replayed ? 200 : 201).json(value); } catch (error) { return next(error); }
+    const input = parseAccountBatch(req.body);
+    const authorizations: unknown = req.body?.authorizations;
+    if (!input || !Array.isArray(authorizations) || authorizations.length < 1 || authorizations.length > 4 || authorizations.some((entry) => !entry || !validId(entry.employeeId) || !pinValid(entry.pin)) || new Set(authorizations.map((entry) => entry.employeeId)).size !== authorizations.length) return res.status(400).json({ error: "Indicá los códigos de los responsables." });
+    try {
+      const check = await verifySharedEmployeeCodes(...context(res), authorizations);
+      if (check.status !== "valid") return result(res, check);
+      const value = await saveSharedAccountBatch(...context(res), input, check.verified);
+      return res.status(value.replayed ? 200 : 201).json(value);
+    } catch (error) { return next(error); }
+  });
+  routes.post("/account-transfers/reconcile", async (req, res, next) => {
+    if (!validId(req.body?.id)) return res.sendStatus(400);
+    try { return res.json(await reconcileSharedAccountBatch(...context(res), req.body.id)); } catch (error) { return next(error); }
+  });
+  routes.put("/account-operator", async (req, res, next) => {
+    const { id, tableId, expectedVersion, currentOperatorId, newOperatorId, currentPin, newPin } = req.body ?? {};
+    if (!validId(id) || !validId(tableId) || !validId(currentOperatorId) || !validId(newOperatorId) || currentOperatorId === newOperatorId || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || expectedVersion > 2147483646 || !pinValid(currentPin) || !pinValid(newPin)) return res.status(400).json({ error: "Indicá ambos responsables y sus códigos." });
+    try {
+      const check = await verifySharedEmployeeCodes(...context(res), [{ employeeId: currentOperatorId, pin: currentPin }, { employeeId: newOperatorId, pin: newPin }]);
+      if (check.status !== "valid") return result(res, check);
+      const value = await changeSharedOperator(...context(res), { id, tableId, expectedVersion, currentOperatorId, newOperatorId }, check.verified);
+      return res.status(value.replayed ? 200 : 201).json(value);
+    } catch (error) { return next(error); }
   });
   routes.post("/settlements", async (req, res, next) => {
     const input = parseSettlement(req.body); if (!input || !validId(req.body?.operatorId) || !pinValid(req.body?.employeePin)) return res.status(400).json({ error: "Indicá el responsable y su código." });

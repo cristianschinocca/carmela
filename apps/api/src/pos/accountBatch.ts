@@ -5,7 +5,7 @@ import { AccountError, parseAccountChange, type AccountChange } from "./account.
 
 type Db = ReturnType<typeof tenantDatabase>;
 type Change = Omit<AccountChange, "id">;
-export type AccountBatch = { id: string; accounts: Change[] };
+export type AccountBatch = { id: string; accounts: Change[]; newCounterId?: string };
 export function parseAccountBatch(value: unknown): AccountBatch | null {
   if (!value || typeof value !== "object") return null;
   const input = value as Record<string, unknown>;
@@ -20,7 +20,8 @@ export function parseAccountBatch(value: unknown): AccountBatch | null {
     const { id: _id, ...change } = account;
     accounts.push(change);
   }
-  return { id: input.id, accounts };
+  if (input.newCounterId !== undefined && (!validId(input.newCounterId) || !accounts.some((account) => account.tableId === input.newCounterId && account.expectedVersion === 0 && account.items.length > 0))) return null;
+  return { id: input.id, accounts, ...(input.newCounterId ? { newCounterId: input.newCounterId as string } : {}) };
 }
 /** Un traslado modifica las dos cuentas en una sola transacción y con una clave de reintento. */
 export async function saveAccountBatch(db: Db, input: AccountBatch) {

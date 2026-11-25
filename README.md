@@ -37,6 +37,28 @@ docker compose up -d --build
 
 El frontend de Docker abre en http://127.0.0.1:5174 y la API en http://127.0.0.1:3001. `FRONTEND_PORT` y `API_PORT` permiten cambiar los puertos publicados. Las credenciales y secretos de `compose.yaml` son solo para desarrollo.
 
+### Acceso temporal con ngrok
+
+Para probar desde otro dispositivo, `compose.ngrok.yaml` agrega una API y un frontend compilado independientes de los servicios locales. La API usa la misma base de desarrollo. El túnel debe protegerse con una política de acceso; el ejemplo utiliza Google OAuth para una dirección específica. Los archivos locales `~/.config/mistro/ngrok.env`, `ngrok-url.env` y `ngrok-policy.yaml` contienen, respectivamente, el token, la URL HTTPS y la política. No se guardan en Git.
+
+Con esos archivos configurados y Docker iniciado:
+
+```sh
+pnpm --filter @mistro/web build
+docker compose up -d
+set -a; . "$HOME/.config/mistro/ngrok-url.env"; set +a
+docker compose -f compose.yaml -f compose.ngrok.yaml --profile ngrok up -d --no-deps api-tunnel frontend-tunnel ngrok
+```
+
+Para cerrar solo el acceso remoto:
+
+```sh
+set -a; . "$HOME/.config/mistro/ngrok-url.env"; set +a
+docker compose -f compose.yaml -f compose.ngrok.yaml --profile ngrok stop ngrok frontend-tunnel api-tunnel
+```
+
+El túnel es de prueba: las operaciones modifican la base de desarrollo. Para comprobar el modo sin conexión, iniciá sesión y abrí el POS en el mismo navegador mientras haya internet; luego desactivá todas las conexiones de ese dispositivo y probá con datos de prueba. La disponibilidad de la copia local y la sincronización deben verificarse en ese navegador.
+
 ## Base central
 
 La migración inicial está en `packages/db/prisma/migrations`. Docker Compose la aplica al iniciar la API. Fuera de Docker, en una base **nueva** se aplica con `pnpm --filter @mistro/db migrate:deploy` y `CONTROL_DATABASE_URL` configurada. Si la base ya fue creada con los scripts anteriores, primero se marca esa migración como aplicada con `prisma migrate resolve --applied 20261115000000_baseline`; no se vuelve a ejecutar el SQL sobre tablas existentes. Ver [guía de API y datos](apps/api/README.md).

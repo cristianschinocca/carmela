@@ -1,7 +1,21 @@
-import { centralDb } from "@mistro/db/central";
+import { centralDb, type Prisma } from "@mistro/db/central";
 import { withSharedWorkspace } from "../db/sharedWorkspace.js";
 import { verifySharedEmployeeCode } from "../team/sharedVerify.js";
 import { CounterError } from "./counter.js";
+
+/** El llamador debe mantener bloqueada la revisión del plano. */
+export async function createSharedCounterTable(tx: Prisma.TransactionClient, workspaceId: string, sectorId: string, id: string, operatorId: string | null, guests: number) {
+  const occupied = await tx.sharedDiningTable.findMany({ where: { workspaceId, sectorId, OR: [{ guests: { gt: 0 } }, { billRequested: true }, { items: { some: {} } }] }, select: { slot: true } });
+  if (occupied.length >= 50) throw new CounterError("El mostrador ya tiene 50 cuentas abiertas.");
+  const used = new Set(occupied.map((table) => table.slot));
+  let slot = 0; while (used.has(slot)) slot++;
+  const max = await tx.sharedDiningTable.aggregate({ where: { workspaceId, sectorId }, _max: { number: true } });
+  const number = (max._max.number ?? 0) + 1;
+  if (number > 2147483647) throw new CounterError("No se pueden crear más cuentas de mostrador.");
+  const clientKey = `counter-${id}`;
+  await tx.sharedDiningTable.create({ data: { id, workspaceId, clientKey, sectorId, name: `Mesa ${number}`, number, slot, guests, operatorId } });
+  return clientKey;
+}
 
 /** Crea una cuenta de mostrador con PIN e identificador de reintento. */
 export async function openSharedCounter(db: typeof centralDb, userId: string, workspaceId: string, input: { id: string; operatorId: string; employeePin: string }) {
@@ -21,15 +35,7 @@ export async function openSharedCounter(db: typeof centralDb, userId: string, wo
       if (previous.sectorId !== sector.id || previous.operatorId !== input.operatorId || previous.clientKey !== `counter-${input.id}`) throw new CounterError("La operación ya corresponde a otra cuenta.");
       return { status: "opened" as const, clientKey: previous.clientKey, replayed: true };
     }
-    const occupied = await tx.sharedDiningTable.findMany({ where: { workspaceId, sectorId: sector.id, OR: [{ guests: { gt: 0 } }, { billRequested: true }, { items: { some: {} } }] }, select: { slot: true } });
-    if (occupied.length >= 50) throw new CounterError("El mostrador ya tiene 50 cuentas abiertas.");
-    const used = new Set(occupied.map((table) => table.slot));
-    let slot = 0; while (used.has(slot)) slot++;
-    const max = await tx.sharedDiningTable.aggregate({ where: { workspaceId, sectorId: sector.id }, _max: { number: true } });
-    const number = (max._max.number ?? 0) + 1;
-    if (number > 2147483647) throw new CounterError("No se pueden crear más cuentas de mostrador.");
-    const clientKey = `counter-${input.id}`;
-    await tx.sharedDiningTable.create({ data: { id: input.id, workspaceId, clientKey, sectorId: sector.id, name: `Mesa ${number}`, number, slot, guests: 1, operatorId: input.operatorId } });
+    const clientKey = await createSharedCounterTable(tx, workspaceId, sector.id, input.id, input.operatorId, 1);
     return { status: "opened" as const, clientKey, replayed: false };
   }, undefined, 15000);
 }

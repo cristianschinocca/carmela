@@ -39,7 +39,11 @@ export async function settleSharedOfflineWithPin(db: typeof centralDb, userId: s
         if (!rows.length) throw new AccountError("missing", "La mesa no existe.");
         const sale = await tx.sharedSale.findUnique({ where: { workspaceId_id: { workspaceId, id: settlement.id } }, select: { operatorId: true } });
         if (!sale && shifts[0]?.id === settlement.expectedShiftId && time < shifts[0].opened_at.getTime()) throw new AccountError("clock", "El cobro es anterior a la apertura de caja. Revisá el reloj del dispositivo.");
-        if (sale ? sale.operatorId !== account.operatorId : rows[0].operator_id !== null && rows[0].operator_id !== account.operatorId) throw new AccountError("operator", "El responsable de la cuenta cambió.");
+        if (sale && sale.operatorId !== account.operatorId) throw new AccountError("operator", "El responsable de la cuenta cambió.");
+        if (!sale && rows[0].operator_id && rows[0].operator_id !== account.operatorId) {
+          const existing = await tx.sharedDiningTable.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId, id: account.tableId } }, select: { sector: { select: { kind: true } }, _count: { select: { items: true } } } });
+          if (existing.sector.kind === "counter" || existing._count.items) throw new AccountError("operator", "El responsable de la cuenta cambió.");
+        }
         const productIds = [...new Set(account.items.map((item) => item.productId))].sort();
         const expected = new Map(versions.map((entry) => [entry.productId, entry]));
         if (expected.size !== productIds.length || productIds.some((id) => !expected.has(id))) throw new AccountError("version", "Faltan versiones de recetas para verificar el cobro.");

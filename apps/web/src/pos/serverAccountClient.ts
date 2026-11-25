@@ -12,8 +12,10 @@ export type ServerAccount = {
   items: ServerLine[];
 };
 export type ServerLine = { id: string; productId: string; productLegacyId: number; quantity: number; unitPrice: number; unitDiscount: number; note: string };
-export type ServerEmployee = { id: string; legacyId: number; name: string; role: string };
+export type ServerEmployee = { id: string; legacyId: number; name: string; role: string; clockedIn?: boolean };
 export type AccountOperation = { id: string; tableId: string; expectedVersion: number; guests: number; billRequested: boolean; discount: number; operatorId: string; items: Omit<ServerLine, 'productLegacyId'>[] };
+export type TransferOperation = { id: string; newCounterId?: string; accounts: Array<Omit<AccountOperation, 'id' | 'operatorId'> & { operatorId: string | null }> };
+export const transferKey = (workspace: string) => `mistro.pos.transfer.pending.${encodeURIComponent(workspace)}`;
 const base = (workspace: string) => `/api/workspaces/${encodeURIComponent(workspace)}`;
 export class AccountRequestError extends Error { constructor(message: string, public status: number, public code?: string) { super(message); } }
 export const accountClient = {
@@ -47,6 +49,21 @@ export const accountClient = {
     const response = await fetch(`${base(workspace)}/pos/accounts`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...operation, employeePin }) });
     if (!response.ok) { const data = await response.json().catch(() => null) as { error?: string } | null; throw new AccountRequestError(data?.error || 'No se pudo guardar la cuenta.', response.status); }
     return response.json() as Promise<{ version: number; replayed: boolean }>;
+  },
+  async transfer(workspace: string, operation: TransferOperation, authorizations: Array<{ employeeId: string; pin: string }>) {
+    const response = await fetch(`${base(workspace)}/pos/account-transfers`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...operation, authorizations }) });
+    if (!response.ok) { const data = await response.json().catch(() => null) as { error?: string } | null; throw new AccountRequestError(data?.error || 'No se pudo trasladar la cuenta.', response.status); }
+  },
+  async changeOperator(workspace: string, operation: { id: string; tableId: string; expectedVersion: number; currentOperatorId: string; newOperatorId: string }, currentPin: string, newPin: string) {
+    const response = await fetch(`${base(workspace)}/pos/account-operator`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...operation, currentPin, newPin }) });
+    if (!response.ok) { const data = await response.json().catch(() => null) as { error?: string } | null; throw new AccountRequestError(data?.error || 'No se pudo cambiar el responsable.', response.status); }
+  },
+  async reconcileTransfer(workspace: string, id: string): Promise<'completed' | 'cancelled'> {
+    const response = await fetch(`${base(workspace)}/pos/account-transfers/reconcile`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    if (!response.ok) throw new Error('No se pudo verificar el traslado. Conectate y reintentá.');
+    const data = await response.json() as { status?: string };
+    if (data.status !== 'completed' && data.status !== 'cancelled') throw new Error('No se pudo verificar el traslado.');
+    return data.status;
   },
 };
 

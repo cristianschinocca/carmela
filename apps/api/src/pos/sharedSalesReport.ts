@@ -1,6 +1,15 @@
 import { centralDb } from "@mistro/db/central";
 import { withSharedWorkspace } from "../db/sharedWorkspace.js";
 
+export async function readSharedSalesSummary(userId: string, workspaceId: string, from: Date, to: Date) {
+  return withSharedWorkspace(centralDb, userId, workspaceId, ["owner"], async (tx) => {
+    const [row] = await tx.$queryRaw<Array<{ total: string; count: string; covers: string }>>`
+      SELECT COALESCE(SUM(total), 0)::text AS total, COUNT(*)::text AS count, COALESCE(SUM(guests), 0)::text AS covers
+      FROM shared_sales WHERE workspace_id = ${workspaceId} AND created_at >= ${from} AND created_at < ${to}`;
+    return row;
+  });
+}
+
 /** El rango usa el índice (workspace_id, created_at); los importes viajan como texto. */
 export async function readSharedSalesReport(userId: string, workspaceId: string, from: Date, to: Date, timeZone: string) {
   return withSharedWorkspace(centralDb, userId, workspaceId, ["owner"], async (tx) => {

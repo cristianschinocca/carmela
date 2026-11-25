@@ -14,9 +14,12 @@ type Props = {
   onPaymentChange: (payment: PaymentMethod) => void;
   onClose: () => void;
   onConfirm: () => void;
+  error?: string;
+  busy?: boolean;
+  notice?: string;
 };
 
-export default function PosPaymentDialog({ dialogRef, tableName, total, payment, onPaymentChange, onClose, onConfirm }: Props) {
+export default function PosPaymentDialog({ dialogRef, tableName, total, payment, onPaymentChange, onClose, onConfirm, error, notice, busy = false }: Props) {
   return (
     <motion.div className="modal-scrim line-editor-scrim payment-scrim" variants={overlayVariants} initial="hidden" animate="visible" exit="exit" onClick={onClose}>
       <motion.section ref={dialogRef} className="acrylic-modal line-editor-modal payment-modal" role="dialog" aria-modal="true" aria-labelledby="payment-title"
@@ -31,6 +34,7 @@ export default function PosPaymentDialog({ dialogRef, tableName, total, payment,
         <button className="modal-close" aria-label="Cerrar cobro" onClick={onClose}><X size={19} /></button>
         <span className="eyebrow">COBRO DE MESA</span>
         <h2 id="payment-title">Cobrar {tableName}</h2>
+        {notice && <p className="line-editor-notice">{notice}</p>}
         <div className="payment-total"><span>Total a cobrar</span><strong>{money(total)}</strong></div>
         <fieldset className="payment-methods"><legend>Medio de pago</legend>
           {([ ["Efectivo", Banknote], ["Tarjeta", CreditCard], ["Transferencia", Smartphone] ] as const).map(([method, Icon]) => (
@@ -40,7 +44,8 @@ export default function PosPaymentDialog({ dialogRef, tableName, total, payment,
             </label>
           ))}
         </fieldset>
-        <div className="line-editor-actions"><button className="button" onClick={onClose}>Cancelar</button><button className="button primary" disabled={!payment} onClick={onConfirm}>Confirmar cobro · {money(total)}</button></div>
+        {error && <p role="alert" className="line-editor-error">{error}</p>}
+        <div className="line-editor-actions"><button className="button" disabled={busy} onClick={onClose}>Cancelar</button><button className="button primary" disabled={!payment || busy} onClick={onConfirm}>Confirmar cobro · {money(total)}</button></div>
       </motion.section>
     </motion.div>
   );

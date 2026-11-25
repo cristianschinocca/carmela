@@ -13,10 +13,11 @@ type Props = {
   onPinChange: (pin: string) => void;
   onClose: () => void;
   busy?: boolean;
+  offline?: boolean;
   onConfirm: () => void;
 };
 
-export default function EmployeePinDialog({ operator, tableName, purpose, pin, error, onPinChange, onClose, onConfirm, busy }: Props) {
+export default function EmployeePinDialog({ operator, tableName, purpose, pin, error, onPinChange, onClose, onConfirm, busy, offline = false }: Props) {
   const backLabel = purpose === "enter" ? "Volver al plano" : purpose === "settle" ? "Volver al cobro" : "Volver a la mesa";
   const closeLabel = purpose === "enter" ? "Cancelar acceso" : backLabel;
   const description = purpose === "enter"
@@ -37,7 +38,7 @@ export default function EmployeePinDialog({ operator, tableName, purpose, pin, e
         <div className="operator-pin-icon"><KeyRound size={21} /></div>
         <span className="eyebrow">VERIFICAR EMPLEADO</span>
         <h2 id="operator-pin-title">Código de {operator.name}</h2>
-        <p>{description}</p>
+        <p>{offline ? "Sin conexión: el código no puede verificarse ahora. La cuenta quedará pendiente de verificación al reconectar." : description}</p>
         <form onSubmit={(event) => { event.preventDefault(); onConfirm(); }}>
           <label className="field operator-pin-field !text-center">
             Código de cuatro dígitos
@@ -49,7 +50,7 @@ export default function EmployeePinDialog({ operator, tableName, purpose, pin, e
           {error && <motion.p id="employee-pin-error" className="operator-pin-error" initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} role="alert">{error}</motion.p>}
           <div className="operator-pin-actions">
             <button type="button" className="button" disabled={busy} onClick={onClose}>{backLabel}</button>
-            <button className="button primary" disabled={pin.length !== 4 || busy}><Check size={16} /> {confirmLabel}</button>
+            <button className="button primary" disabled={pin.length !== 4 || busy}><Check size={16} /> {offline ? "Continuar sin conexión" : confirmLabel}</button>
           </div>
         </form>
       </motion.section>

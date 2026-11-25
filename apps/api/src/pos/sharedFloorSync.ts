@@ -10,7 +10,7 @@ export async function readSharedFloor(db: typeof centralDb, userId: string, work
     const revision = await tx.sharedFloorRevision.findUnique({ where: { workspaceId } });
     const sectors = await tx.sharedFloorSector.findMany({ orderBy: { position: "asc" }, include: { tables: { orderBy: [{ slot: "asc" }, { number: "asc" }], include: { items: { select: { id: true }, take: 1 } } } } });
     if (sectors.some((sector) => !sector.clientKey || !sector.config || sector.tables.some((table) => !table.clientKey))) throw new FloorConflict("Hay mesas del servidor que requieren migración antes de usar este plano.");
-    return { version: revision?.version ?? 0, initialized: sectors.length > 0, sectors: sectors.map((sector) => sector.config), tables: sectors.flatMap((sector) => sector.tables.filter((table) => sector.kind !== "counter" || table.items.length > 0 || table.guests > 0 || table.billRequested).map((table) => ({ id: table.clientKey, area: sector.clientKey, name: table.name, x: table.x, y: table.y, slot: table.slot, hasAccount: table.items.length > 0 || table.guests > 0 || table.billRequested }))) };
+    return { version: revision?.version ?? 0, initialized: sectors.length > 0, sectors: sectors.map((sector) => sector.config), tables: sectors.flatMap((sector) => sector.tables.filter((table) => sector.kind !== "counter" || table.items.length > 0 || table.guests > 0 || table.billRequested).map((table) => ({ id: table.clientKey, area: sector.clientKey, name: table.name, x: table.x, y: table.y, slot: table.slot, hasAccount: table.items.length > 0 || (sector.kind === "counter" && (table.guests > 0 || table.billRequested)) }))) };
   }, "RepeatableRead");
 }
 
