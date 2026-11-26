@@ -46,7 +46,19 @@ try {
   await page.getByRole('button', { name: 'Punto de venta', exact: true }).click();
   await page.getByRole('button', { name: 'Abrir Mesa 1, ocupada' }).waitFor();
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
+  await page.evaluate(() => {
+    const original = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (...args) => {
+      const request = original(...args);
+      if (args[0] === 'mistro-pos-journal') {
+        const handler = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess');
+        Object.defineProperty(request, 'onsuccess', { set(callback) { handler.set.call(request, event => setTimeout(() => callback.call(request, event), 300)); } });
+      }
+      return request;
+    };
+  });
   await page.getByRole('button', { name: 'Abrir Mesa 2, libre' }).click();
+  assert.equal(await page.getByText('Ingresá el código del responsable para gestionar la cuenta.').count(), 0);
   await page.getByRole('button', { name: 'Trabajar como Ana' }).click();
   await page.getByRole('button', { name: 'Abrir mesa', exact: true }).click();
   await page.getByRole('button', { name: 'Cerrar cuenta' }).click();

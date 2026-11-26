@@ -21,7 +21,7 @@ export function StockListItem({ icon: Icon, title, children, actions }: { icon: 
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="px-6 py-12 text-center text-sm text-[var(--muted)]">{children}</p>;
+  return <p className="px-6 py-9 text-center !text-xs text-[var(--muted)]">{children}</p>;
 }
 
 export function StockModal({ title, description, icon: Icon = Boxes, children, onClose }: { title: string; description?: string; icon?: LucideIcon; children: ReactNode; onClose: () => void }) {

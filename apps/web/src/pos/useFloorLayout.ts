@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { FREEFORM_MIN_HEIGHT, MAX_SECTOR_HEIGHT, SECTOR_GAP, tableGridMetrics, makeDefaultMosaic, resizeSectorAndPush, sectorRect, sectorsTouch, type Area, type Sector, type SectorRect, type Table } from "./floorModel";
+import { FREEFORM_MIN_HEIGHT, SECTOR_GAP, tableGridMetrics, makeDefaultMosaic, sectorRect, type Area, type Sector, type SectorRect, type Table } from "./floorModel";
 
 type Props = {
   boardRef: RefObject<HTMLDivElement | null>; sectorsRef: RefObject<Sector[]>; resizeRef: RefObject<unknown>;
@@ -82,11 +82,13 @@ export function useFloorLayout({ boardRef, sectorsRef, resizeRef, sectors, setSe
         }
       }
       const placed: SectorRect[] = [];
+      // Una separación proporcional puede ser menor al mínimo sin que los sectores se superpongan.
+      const overlaps = (a: SectorRect, b: SectorRect) => a.x < b.x + b.width - 0.5 && a.x + a.width > b.x + 0.5 && a.y < b.y + b.height - 0.5 && a.y + a.height > b.y + 0.5;
       const normalized = current.map((sector) => {
         const layout = sector.layout!;
         const rect = sectorRect(layout, board.clientWidth);
-        while (placed.some((other) => sectorsTouch(rect, other))) {
-          rect.y = Math.max(...placed.filter((other) => sectorsTouch(rect, other)).map((other) => other.y + other.height + SECTOR_GAP));
+        while (placed.some((other) => overlaps(rect, other))) {
+          rect.y = Math.max(...placed.filter((other) => overlaps(rect, other)).map((other) => other.y + other.height + SECTOR_GAP));
         }
         placed.push(rect);
         return { ...sector, layout: { ...layout, y: rect.y } };
@@ -96,18 +98,7 @@ export function useFloorLayout({ boardRef, sectorsRef, resizeRef, sectors, setSe
         return;
       }
     }
-    // Un plano guardado puede tener menos alto que sus mesas tras cambiar el ancho.
-    // Ajustarlo una vez y desplazar los sectores inferiores evita filas cortadas y barras internas.
-    for (const element of elements) {
-      const list = element.querySelector<HTMLElement>(".floor-sector-tables");
-      const sector = current.find((item) => item.id === element.dataset.sectorId);
-      if (!list || !sector?.layout || sector.autoFit || sector.layout.height >= MAX_SECTOR_HEIGHT || list.scrollHeight <= list.clientHeight + 1) continue;
-      const neededHeight = sector.layout.height + list.scrollHeight - list.clientHeight + 8;
-      setSectors((items) => resizeSectorAndPush(items, sector.id, {
-        ...sectorRect(sector.layout!, board.clientWidth), height: neededHeight,
-      }, board.clientWidth, neededHeight));
-      return;
-    }
+    // Los sectores personalizados conservan su tamaño; si cambia el ancho, la lista desplaza su contenido.
     const salon = current.find((sector) => sector.id === "salon");
     const patio = current.find((sector) => sector.id === "patio");
     const counter = current.find((sector) => sector.id === "counter");

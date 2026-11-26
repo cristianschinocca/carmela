@@ -1,5 +1,5 @@
 import type { CatalogProduct } from "../../features/catalog/catalogClient";
-import type { RemoteFloor } from "../floorClient";
+import type { FloorRequest, RemoteFloor } from "../floorClient";
 import type { ServerAccount, ServerEmployee, OfflineInventory } from "../serverAccountClient";
 import { openDatabase } from "./accountJournal";
 
@@ -32,4 +32,30 @@ async function access(userId: string, workspace: string, value?: Snapshot): Prom
 export const posSnapshot = {
   save: (userId: string, workspace: string, snapshot: Snapshot) => access(userId, workspace, snapshot),
   load: (userId: string, workspace: string) => access(userId, workspace),
+  updateFloor: async (userId: string, workspace: string, plan: FloorRequest, version: number) => {
+    const db = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(["snapshots", "offline-sales"], "readwrite");
+        const store = tx.objectStore("snapshots");
+        const request = store.get(keyFor(userId, workspace));
+        const pending = tx.objectStore("offline-sales").getAll();
+        let reason: Error | null = null;
+        pending.onsuccess = () => {
+          if ((pending.result as { userId: string; workspace: string }[]).some((sale) => sale.userId === userId && sale.workspace === workspace)) {
+            reason = new Error("Hay cobros pendientes en esta terminal."); tx.abort(); return;
+          }
+          const snapshot = request.result as Snapshot | undefined;
+          if (!snapshot) return;
+          const changes = new Map(plan.tables.map((table) => [table.id, table]));
+          if (snapshot.floor.version !== plan.expectedVersion || snapshot.floor.tables.length !== changes.size || snapshot.floor.tables.some((table) => !changes.has(table.id))) {
+            reason = new Error("La copia sin conexión necesita actualizarse."); tx.abort(); return;
+          }
+          store.put({ ...snapshot, floor: { ...snapshot.floor, version, sectors: plan.sectors, tables: snapshot.floor.tables.map((table) => ({ ...table, ...changes.get(table.id) })) } }, keyFor(userId, workspace));
+        };
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(reason ?? tx.error ?? new Error("No se pudo actualizar la copia local."));
+      });
+    } finally { db.close(); }
+  },
 };

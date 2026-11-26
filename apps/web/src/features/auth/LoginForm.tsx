@@ -9,7 +9,7 @@ import { authClient, isSuperadmin, type SessionUser } from "./authClient";
 import { clearPendingSignOut, saveOfflineAccess, unlockOfflineAccess } from "./offlineAccess";
 import { loginSchema, type LoginValues } from "./loginSchema";
 
-const inputWrapClass = "relative flex min-h-12 items-center rounded-lg border border-[#d9d1d1] bg-white transition-[border-color,box-shadow] focus-within:border-[#bd2d69] focus-within:shadow-[0_0_0_3px_#bd2d6920] data-[invalid=true]:border-[#a72f55] motion-reduce:transition-none";
+const inputWrapClass = "relative flex min-h-12 items-center rounded-lg border border-[#d9d1d1] bg-white transition-[border-color,box-shadow] focus-within:border-[#3e5a3f] focus-within:shadow-[0_0_0_3px_#3e5a3f20] data-[invalid=true]:border-[#a72f55] motion-reduce:transition-none";
 const adminInputWrapClass = "relative flex min-h-12 items-center rounded-lg border border-[#d4d4d8] bg-white transition-[border-color,box-shadow] focus-within:border-[#18181b] focus-within:shadow-[0_0_0_3px_#18181b15] data-[invalid=true]:border-[#52525b] motion-reduce:transition-none";
 const inputClass = "!min-h-[46px] !w-full !border-0 !bg-transparent !px-3.5 !py-0 !text-sm !text-[#282427] !shadow-none !outline-none placeholder:!text-[#82797c] focus:!border-0 focus-visible:!ring-0";
 const errorClass = "!text-xs !leading-[1.4] !text-[#a72f55]";
@@ -110,7 +110,7 @@ export function LoginForm({ onLogin, adminOnly = false }: { onLogin: (user: Sess
               type="button"
               variant="ghost"
               size="icon"
-              className={`!mr-1 !grid !size-10 !shrink-0 !place-items-center !rounded-md !p-0 focus-visible:!outline-offset-[-2px] ${adminOnly ? "!text-[#52525b] hover:!bg-[#f4f4f5] focus-visible:!outline-[#18181b]" : "!text-[#756b70] hover:!bg-[#f4efef] focus-visible:!outline-[#bd2d69]"}`}
+              className={`!mr-1 !grid !size-10 !shrink-0 !place-items-center !rounded-md !p-0 focus-visible:!outline-offset-[-2px] ${adminOnly ? "!text-[#52525b] hover:!bg-[#f4f4f5] focus-visible:!outline-[#18181b]" : "!text-[#756b70] hover:!bg-[#f4efef] focus-visible:!outline-[#3e5a3f]"}`}
               onClick={() => setShowPassword((current) => !current)}
               aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
               aria-pressed={showPassword}
@@ -125,7 +125,7 @@ export function LoginForm({ onLogin, adminOnly = false }: { onLogin: (user: Sess
           <p id="login-error" className={`!-mt-1 !text-xs !leading-normal ${adminOnly ? "!text-[#3f3f46]" : "!text-[#a72f55]"}`} role="alert">{errors.root.credentials.message}</p>
         )}
 
-        <Button type="submit" size="lg" disabled={isSubmitting} className={`!mt-1 !flex !min-h-12 !items-center !justify-center !gap-2 !rounded-lg !text-center !text-sm !font-semibold !text-white hover:![filter:none] focus-visible:!outline-offset-[3px] ${adminOnly ? "!bg-[#18181b] hover:!bg-[#3f3f46] focus-visible:!outline-[#18181b]" : "!bg-[#b92c68] hover:!bg-[#9f2258] focus-visible:!outline-[#bd2d69]"}`}>
+        <Button type="submit" size="lg" disabled={isSubmitting} className={`!mt-1 !flex !min-h-12 !items-center !justify-center !gap-2 !rounded-lg !text-center !text-sm !font-semibold !text-white hover:![filter:none] focus-visible:!outline-offset-[3px] ${adminOnly ? "!bg-[#18181b] hover:!bg-[#3f3f46] focus-visible:!outline-[#18181b]" : "!bg-[#3e5a3f] hover:!bg-[#1e3a2e] focus-visible:!outline-[#3e5a3f]"}`}>
           {isSubmitting ? "Ingresando…" : adminOnly ? "Entrar a administración" : "Ingresar al panel"} <ArrowRight size={17} />
         </Button>
       </form>

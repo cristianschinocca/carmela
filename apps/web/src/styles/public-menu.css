@@ -1,5 +1,5 @@
 /* Public menu: isolated responsive layout */
-.public-menu{--menu-bg:#fffaf7;--menu-surface:#fffdfb;--menu-border:#eadfdb;background:var(--menu-bg);overflow-x:hidden}
+.public-menu{--brand:#c52f70;--brand-deep:#91204d;--brand-soft:#f8e5ed;--pink:#c52f70;--pink-soft:#f8e5ed;--menu-bg:#fffaf7;--menu-surface:#fffdfb;--menu-border:#eadfdb;background:var(--menu-bg);overflow-x:hidden}
 .public-menu .public-top{width:min(100%,1240px);padding:20px 28px}
 .public-menu .public-top .icon-btn{width:40px;height:40px}
 .public-menu .menu-hero{width:calc(100% - 32px);max-width:1440px;height:clamp(360px,32vw,460px);border-radius:18px}

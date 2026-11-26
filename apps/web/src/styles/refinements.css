@@ -1,12 +1,12 @@
 /* Product management: subdued surfaces and readable states in dark mode. */
 html[data-theme='dark'] .product-manager .manager-row{border-color:var(--border)}
-html[data-theme='dark'] .product-manager .manager-row.dragging{background:#38232d}
+html[data-theme='dark'] .product-manager .manager-row.dragging{background:var(--brand-soft)}
 html[data-theme='dark'] .product-manager .badge.ready{background:#20382b;color:#a9dfba}
 html[data-theme='dark'] .product-manager .badge.done{background:#302d2e;color:#c2babd}
 html[data-theme='dark'] .product-manager .manager-category-filter>button{border-color:var(--border);background:#201e1f;color:var(--muted)}
 html[data-theme='dark'] .product-manager .manager-category-filter>button[aria-expanded='true']{border-color:var(--brand)}
 html[data-theme='dark'] .product-manager .manager-category-menu>button:hover,
-html[data-theme='dark'] .product-manager .manager-category-menu>button[aria-selected='true']{background:var(--brand-soft);color:#f3a4c3}
+html[data-theme='dark'] .product-manager .manager-category-menu>button[aria-selected='true']{background:var(--brand-soft);color:var(--brand-deep)}
 html[data-theme='dark'] .product-manager .edit-product:hover{background:var(--brand-soft)}
 html[data-theme='dark'] .product-manager .product-online-switch:not([aria-checked='true']){background:#514b4e}
 html[data-theme='dark'] .editor-modal .delete-confirm{background:#40262b;color:#f0b0b6}
@@ -150,3 +150,12 @@ html[data-theme='dark'] .dashboard-frame>.workspace-utility-rail{background:#191
 .cash-movement-actions .button{flex:1;min-width:max-content}
 @media(max-width:760px){.cash-movement-actions{display:grid;grid-template-columns:1fr 1fr}.cash-movement-actions .button{min-width:0;padding-inline:6px;white-space:normal;text-align:center}}
 
+
+/* Navegacion del espacio de trabajo */
+.dashboard-frame:not(.superadmin-frame) .sidebar nav{gap:3px}
+.dashboard-frame:not(.superadmin-frame) .sidebar nav button{min-height:42px;border-radius:9px;font-weight:500;transition:background-color .18s ease,color .18s ease}
+.dashboard-frame:not(.superadmin-frame) .sidebar nav button.active{font-weight:650}
+.dashboard-frame:not(.superadmin-frame) .sidebar nav button:focus-visible,.dashboard-frame:not(.superadmin-frame) .profile-workspace:focus-visible,.dashboard-frame:not(.superadmin-frame) .sidebar-help button:focus-visible{outline:2px solid var(--brand-deep);outline-offset:2px}
+.dashboard-frame:not(.superadmin-frame) .profile-workspace span{min-width:0;text-align:left}
+.dashboard-frame:not(.superadmin-frame) .profile-workspace small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.dashboard-frame:not(.superadmin-frame) .sidebar nav button{transition:none}}

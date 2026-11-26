@@ -78,7 +78,7 @@ export default function TablePOS({
   categories: string[];
   onToast: (message: string) => void;
   onStockChange: (stock: Stock) => void;
-  floorKey?: string; sectorsKey?: string; initialTables?: Table[]; initialSectors?: Sector[]; serverWorkspace?: string; initialFloorVersion?: number; initialUnsynced?: boolean; onLocalFloorSave?: (version: number) => void;
+  floorKey?: string; sectorsKey?: string; initialTables?: Table[]; initialSectors?: Sector[]; serverWorkspace?: string; initialFloorVersion?: number; initialUnsynced?: boolean; onLocalFloorSave?: (version: number, plan?: FloorRequest, geometryOnly?: boolean) => void;
 }) {
   const [counterOpen, setCounterOpen] = useState(false);
   const [serverEditing, setServerEditing] = useState<ServerAccount | null>(null);
@@ -128,15 +128,25 @@ export default function TablePOS({
     try { const value = localStorage.getItem(`${floorKey}.request`); return value ? JSON.parse(value) as FloorRequest : null; } catch { return null; }
   });
   const [floorConflict, setFloorConflict] = useState(false);
+  const floorEditBaseline = useRef<string | null>(null);
   const finishFloorEditing = async () => {
+    const snapshot = JSON.stringify(planRequest("", floorVersion, sectors, tables));
+    if (!floorPending && floorEditBaseline.current === snapshot) {
+      floorEditBaseline.current = null;
+      setLayoutMode(false);
+      return true;
+    }
     if (!serverWorkspace) { onLocalFloorSave?.(floorVersion); setLayoutMode(false); if (onLocalFloorSave) onToast("Plano guardado en este dispositivo; falta sincronizarlo."); return true; }
     const operation = floorPending ?? planRequest(crypto.randomUUID(), floorVersion, sectors, tables);
+    const baseline = floorEditBaseline.current ? JSON.parse(floorEditBaseline.current) as FloorRequest : null;
+    const structure = (plan: FloorRequest) => JSON.stringify({ sectors: plan.sectors.map(({ id }) => id).sort(), tables: plan.tables.map(({ id, area, name }) => ({ id, area, name })).sort((a, b) => a.id.localeCompare(b.id)) });
+    const geometryOnly = !floorPending && !!baseline && structure(baseline) === structure(operation);
     localStorage.setItem(`${floorKey}.request`, JSON.stringify(operation));
     setFloorPending(operation); setFloorSaving(true);
     try {
       const result = await floorClient.save(serverWorkspace, operation);
       localStorage.removeItem(`${floorKey}.request`);
-      setFloorVersion(result.version); onLocalFloorSave?.(result.version); setFloorPending(null); setFloorConflict(false); setLayoutMode(false);
+      setFloorVersion(result.version); onLocalFloorSave?.(result.version, operation, geometryOnly); floorEditBaseline.current = null; setFloorPending(null); setFloorConflict(false); setLayoutMode(false);
       onToast("Plano guardado en la cafetería."); return true;
     } catch (error) {
       if (error instanceof FloorRequestError && error.status === 400) {
@@ -757,7 +767,7 @@ export default function TablePOS({
               disabled={floorSaving}
               onClick={async () => {
                 if (layoutMode || floorPending) { if (!await finishFloorEditing()) return; }
-                else setLayoutMode(true);
+                else { floorEditBaseline.current = JSON.stringify(planRequest("", floorVersion, sectors, tables)); setLayoutMode(true); }
                 setSelectedId(null);
                 setSelectingTables(false);
                 setSelectedTableIds([]);

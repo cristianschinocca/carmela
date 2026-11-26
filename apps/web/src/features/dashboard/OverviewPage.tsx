@@ -86,7 +86,7 @@ export function OverviewPage({
                 ].map((h, i) => (
                   <div className="relative flex h-full flex-1 items-end justify-center" key={i}>
                     <motion.div
-                      className={`group relative min-h-[3px] w-full max-w-[27px] rounded-t-[5px] rounded-b-[2px] ${i === 4 ? "bg-[var(--brand)]" : "bg-[#f1cfdd] in-data-[theme=dark]:bg-[#583040]"}`}
+                      className={`group relative min-h-[3px] w-full max-w-[27px] rounded-t-[5px] rounded-b-[2px] ${i === 4 ? "bg-[var(--brand)]" : "bg-[#c7cbb8] in-data-[theme=dark]:bg-[#6b7f67]"}`}
                       initial={{ height: 0 }}
                       animate={{
                         height: `${period === "Hoy" ? h : h * 0.85}%`,
@@ -96,7 +96,7 @@ export function OverviewPage({
                         delay: i * 0.018,
                       }}
                     >
-                      <span className={`absolute bottom-[calc(100%+7px)] left-1/2 z-[2] -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-[var(--brand-deep)] p-[5px] text-[9px] text-white ${i === 4 ? "block" : "hidden group-hover:block"}`}>{money(h * 900)}</span>
+                      <span className={`absolute bottom-[calc(100%+7px)] left-1/2 z-[2] -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-[var(--brand)] p-[5px] text-[9px] text-white ${i === 4 ? "block" : "hidden group-hover:block"}`}>{money(h * 900)}</span>
                     </motion.div>
                     <small className={`absolute -bottom-6 whitespace-nowrap text-[8px] text-[var(--muted)] max-[1200px]:text-[7px] max-[1000px]:text-[9px] ${i % 2 ? "max-[600px]:hidden" : ""}`}>{8 + i}:00</small>
                   </div>
@@ -106,10 +106,10 @@ export function OverviewPage({
           </div>
           <div className="mt-[21px] flex items-center justify-between gap-2 border-t border-[var(--border)] pt-[15px] text-[9px] text-[var(--muted)] max-[1200px]:text-[8px]">
             <span>
-              <span className="spark">↗</span> Hora con más ventas: <strong className="font-medium text-[var(--text)]">12:00</strong>
+              <span className="spark" aria-hidden="true">↗</span> Hora con más ventas: <strong className="font-medium text-[var(--text)]">12:00</strong>
             </span>
             <button
-              className="text-btn"
+              className="text-btn whitespace-nowrap"
               onClick={() => go("Reportes")}
             >
               Ver reporte <ArrowUpRight size={15} />
@@ -124,13 +124,13 @@ export function OverviewPage({
             </div>
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#edf7ef] px-[9px] py-1.5 text-[10px] font-semibold text-[#347a4c] in-data-[theme=dark]:bg-[#1d3024] in-data-[theme=dark]:text-[#9bd6aa]"><i className="h-1.5 w-1.5 rounded-full bg-[#49a86b]" aria-hidden="true" /> Demostración</span>
           </div>
-          <div className="flex items-start justify-between gap-3.5 rounded-[14px] border border-[var(--border)] bg-[color-mix(in_srgb,var(--text)_3%,var(--surface))] p-[18px]">
+          <div className="flex items-start justify-between gap-3.5 rounded-xl bg-[color-mix(in_srgb,var(--text)_3%,var(--surface))] p-[18px]">
             <div className="min-w-0">
               <span className="block text-[11px] text-[var(--muted)]">Efectivo esperado en caja</span>
               <strong className="mt-2.5 block text-[32px] leading-[1.1] font-semibold tracking-[-1.1px] text-[var(--text)] tabular-nums max-[760px]:text-[28px]">{money(CASH_BASE_EXPECTED - cashPaidExpenses)}</strong>
               <p className="mt-2.5 !text-[10px] !leading-[1.5] !text-[var(--muted)]">Fondo inicial + entradas − salidas en efectivo.</p>
             </div>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[var(--brand-soft)] text-[var(--brand)]" aria-hidden="true"><Wallet size={20} /></span>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[var(--brand-soft)] text-[var(--brand-deep)]" aria-hidden="true"><Wallet size={20} /></span>
           </div>
           <dl className="my-5 grid grid-cols-2 gap-4 max-[760px]:mt-[18px] max-[760px]:mb-5">
             <div className="min-w-0">

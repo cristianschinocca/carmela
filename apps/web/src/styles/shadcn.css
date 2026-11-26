@@ -1,4 +1,4 @@
-/* Map shadcn's semantic colors to Carmela's existing theme. */
+/* Map shadcn's semantic colors to the Mistro theme. */
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--text, #292327);
