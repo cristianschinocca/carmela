@@ -72,7 +72,7 @@ export default function TablePOS({
   serverView, openCounterKey, onCounterOpened, onCounterHandled,
 }: {
   openCounterKey?: string | null; onCounterOpened?: (key: string) => void; onCounterHandled?: () => void;
-  serverView?: { userId: string; workspace: string; accounts: ServerAccount[]; products: CatalogProduct[]; employees: ServerEmployee[]; offline?: boolean; pendingIds: string[]; onRefresh: () => void };
+  serverView?: { userId: string; workspace: string; accounts: ServerAccount[]; products: CatalogProduct[]; employees: ServerEmployee[]; offline?: boolean; pendingIds: string[]; refreshing?: boolean; onRefresh: () => void; onAccountSaved: () => void };
   teamAccess?: PosTeam;
   products: Product[];
   categories: string[];
@@ -704,7 +704,7 @@ export default function TablePOS({
               transition={{ duration: reducedMotion ? 0 : 0.16, ease: "easeOut" }}
             >
           <div className="floor-plan-toolbar" role="group" aria-label="Opciones del plano">
-            <div className="contents" inert={floorSaving || !!floorPending}>
+            <div className="contents" inert={floorSaving || !!floorPending || serverView?.refreshing}>
             <div className="table-add-anchor">
               <button className="button" aria-expanded={addingTables} onClick={() => { setAddingSector(false); addingTables ? setAddingTables(false) : openAddTables(); }}>
                 <Plus size={16} /> Agregar mesa
@@ -791,9 +791,9 @@ export default function TablePOS({
         <button className="button" onClick={() => setConfirmDeleteTables(false)}>Cancelar</button>
       </div>}
       {counterOpen && serverView && <CounterOpenDialog userId={serverView.userId} workspace={serverView.workspace} employees={serverView.employees} onClose={() => setCounterOpen(false)} onOpened={(key) => { setCounterOpen(false); onCounterOpened?.(key); }} />}
-      {serverEditing && serverView && <ServerAccountEditor account={serverEditing} workspace={serverView.workspace} userId={serverView.userId} name={`${sectors.find((sector) => sector.id === tables.find((table) => table.id === serverEditing.clientKey)?.area)?.label ?? "Sector"} · ${tables.find((table) => table.id === serverEditing.clientKey)?.name ?? "Mesa"}`} employees={serverView.employees} products={serverView.products} targets={serverView.accounts.filter((account) => account.id !== serverEditing.id && tables.some((table) => table.id === account.clientKey && (table.area !== "counter" || account.items.length > 0 || account.guests > 0 || account.billRequested))).map((account) => { const table = tables.find((entry) => entry.id === account.clientKey); return { account, name: `${sectors.find((sector) => sector.id === table?.area)?.label ?? "Sector"} · ${table?.name ?? "Mesa"}` }; })} canOpenCounter={sectors.some((sector) => sector.id === "counter") && serverView.accounts.filter((account) => tables.some((table) => table.id === account.clientKey && table.area === "counter") && (account.items.length > 0 || account.guests > 0 || account.billRequested)).length < 50} offline={serverView.offline} onClose={() => setServerEditing(null)} onSaved={() => { setServerEditing(null); serverView.onRefresh(); }} />}
+      {serverEditing && serverView && <ServerAccountEditor account={serverEditing} workspace={serverView.workspace} userId={serverView.userId} name={`${sectors.find((sector) => sector.id === tables.find((table) => table.id === serverEditing.clientKey)?.area)?.label ?? "Sector"} · ${tables.find((table) => table.id === serverEditing.clientKey)?.name ?? "Mesa"}`} employees={serverView.employees} products={serverView.products} targets={serverView.accounts.filter((account) => account.id !== serverEditing.id && tables.some((table) => table.id === account.clientKey && (table.area !== "counter" || account.items.length > 0 || account.guests > 0 || account.billRequested))).map((account) => { const table = tables.find((entry) => entry.id === account.clientKey); return { account, name: `${sectors.find((sector) => sector.id === table?.area)?.label ?? "Sector"} · ${table?.name ?? "Mesa"}` }; })} canOpenCounter={sectors.some((sector) => sector.id === "counter") && serverView.accounts.filter((account) => tables.some((table) => table.id === account.clientKey && table.area === "counter") && (account.items.length > 0 || account.guests > 0 || account.billRequested)).length < 50} offline={serverView.offline} onClose={() => setServerEditing(null)} onAccountSaved={() => { setServerEditing(null); serverView.onAccountSaved(); }} onSaved={() => { setServerEditing(null); serverView.onRefresh(); }} />}
       <section className="panel floor-stage">
-        <div ref={boardRef} inert={floorSaving || !!floorPending} className={`floor-board ${isFreeform ? "freeform" : "legacy-layout"}${layoutMode ? " editing" : ""}${selectingTables ? " selecting" : ""}`} style={{ "--floor-board-height": `${boardHeight + (draggingSectorId || resizingSectorId ? window.innerHeight : 0)}px` } as CSSProperties}>
+        <div ref={boardRef} inert={floorSaving || !!floorPending || serverView?.refreshing} className={`floor-board ${isFreeform ? "freeform" : "legacy-layout"}${layoutMode ? " editing" : ""}${selectingTables ? " selecting" : ""}`} style={{ "--floor-board-height": `${boardHeight + (draggingSectorId || resizingSectorId ? window.innerHeight : 0)}px` } as CSSProperties}>
           <AnimatePresence initial={false}>
           {sectors.map((area) => {
             const occupied = tables.filter((table) => table.area === area.id && (serverView ? serverOccupied.has(table.id) : table.items.length > 0)).length;

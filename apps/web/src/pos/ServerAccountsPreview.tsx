@@ -37,6 +37,6 @@ export function ServerAccountsPreview({ workspace, userId, floor, onRefresh }: {
       </article>;
     })}
     <button type="button" className="button w-fit" onClick={onRefresh}>Actualizar</button>
-    {editing && <ServerAccountEditor account={editing} workspace={workspace} userId={userId} name={tableName(editing)} employees={employees} products={products} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onRefresh(); }} />}
+    {editing && <ServerAccountEditor account={editing} workspace={workspace} userId={userId} name={tableName(editing)} employees={employees} products={products} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onRefresh(); }} onAccountSaved={() => { setEditing(null); onRefresh(); }} />}
   </section>;
 }

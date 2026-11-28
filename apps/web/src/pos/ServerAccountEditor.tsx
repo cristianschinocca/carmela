@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateWorkspaceViews } from "../features/cache/workspaceCache";
 import { useEffect, useRef, useState } from "react";
 import { X, KeyRound, Check, Minus, Plus, UsersRound, ChevronDown, UserRound } from "lucide-react";
 import { PendingAccountReview } from "./PendingAccountReview";
@@ -19,12 +21,13 @@ import EmployeePinDialog from "../components/pos/dialogs/EmployeePinDialog";
 import { TEAM_ROLES, type TeamMember, type TeamRole } from "../stores/team";
 import { AccountRequestError, accountClient, formatSettlementAmount, pendingSettlements, settlementKey, submitSettlement, transferKey, withSettlementLock, type AccountOperation, type SettlementOperation, type ServerAccount, type ServerEmployee, type ServerLine } from "./serverAccountClient";
 
-type Props = { account: ServerAccount; workspace: string; userId: string; name: string; employees: ServerEmployee[]; products: CatalogProduct[]; targets?: Array<{ account: ServerAccount; name: string }>; canOpenCounter?: boolean; offline?: boolean; onClose: () => void; onSaved: () => void };
+type Props = { account: ServerAccount; workspace: string; userId: string; name: string; employees: ServerEmployee[]; products: CatalogProduct[]; targets?: Array<{ account: ServerAccount; name: string }>; canOpenCounter?: boolean; offline?: boolean; onClose: () => void; onSaved: () => void; onAccountSaved: () => void };
 export function ServerAccountEditor(props: Props) {
   return <div className="pos-account-backdrop"><ServerAccountEditorContent {...props} /></div>;
 }
 
-function ServerAccountEditorContent({ account, workspace, userId, name, employees, products, targets = [], canOpenCounter = false, offline: disconnected = false, onClose, onSaved }: Props) {
+function ServerAccountEditorContent({ account, workspace, userId, name, employees, products, targets = [], canOpenCounter = false, offline: disconnected = false, onClose, onSaved, onAccountSaved }: Props) {
+  const queryClient = useQueryClient();
   const [fallbackOffline, setFallbackOffline] = useState(false);
   const offline = disconnected || fallbackOffline;
   const pendingKey = `mistro.pos.account.pending.${userId}.${workspace}.${account.id}`;
@@ -33,6 +36,7 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
   const [verified, setVerified] = useState(false);
   const [entryStep, setEntryStep] = useState<"employee" | "covers" | "pin">(account.operator ? "pin" : "employee");
   const [busy, setBusy] = useState(false);
+  const [savingOperation, setSavingOperation] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState("");
   const [payment, setPayment] = useState<SettlementOperation["payment"]>("Efectivo");
@@ -101,16 +105,16 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
   };
   const submitOperation = async (operation: AccountOperation) => {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError("");
+    lock.current = true; setBusy(true); setSavingOperation(!saved || editingDraft); setConfirmExit(false); setError("");
     try {
       const serialized = JSON.stringify(operation);
-      if (offline) { if (!await posSnapshot.load(userId, workspace)) throw new Error("No hay una copia local del POS. Conectate para preparar este dispositivo."); await accountDraft.save(scope, operation, draft); onSaved(); return; }
+      if (offline) { if (!await posSnapshot.load(userId, workspace)) throw new Error("No hay una copia local del POS. Conectate para preparar este dispositivo."); await accountDraft.save(scope, operation, draft); onAccountSaved(); return; }
       await withSettlementLock(workspace, async () => {
         if ((await saleJournal.list(userId, workspace)).length || await saleJournal.hasOtherUser(userId, workspace)) throw new Error("Hay cobros sin conexión pendientes de sincronizar. Volvé al plano para revisarlos.");
         await accountJournal.queue(scope, operation);
         setPending(serialized);
         await accountClient.save(workspace, operation, pin);
-        await accountJournal.remove(scope, serialized); setPending(null); onSaved();
+        await accountJournal.remove(scope, serialized); setPending(null); onAccountSaved();
       });
     } catch (reason) {
       if (reason instanceof AccountRequestError && (reason.status === 409 || reason.status === 404)) {
@@ -119,7 +123,7 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
         catch { setCurrentAccount(undefined); }
       }
       setError(reason instanceof TypeError ? "El guardado quedó pendiente en este dispositivo. Conectate y reintentá antes de cobrar." : reason instanceof Error ? reason.message : "No se pudo confirmar el guardado. Reintentá la misma operación.");
-    } finally { lock.current = false; setBusy(false); }
+    } finally { lock.current = false; setBusy(false); setSavingOperation(false); }
   };
   const save = (pinConfirmed = false) => {
     if (!employee || !Number.isSafeInteger(subtotal) || !Number.isSafeInteger(guests) || guests < 0 || guests > 1000 || !Number.isSafeInteger(discount) || discount < 0 || discount > subtotal || items.some((item) => !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 10000 || !Number.isSafeInteger(item.unitPrice) || item.unitPrice < 0 || item.unitPrice > 2147483647 || !Number.isSafeInteger(item.unitDiscount) || item.unitDiscount < 0 || item.unitDiscount > item.unitPrice)) { setError("Revisá las cantidades, los precios y el descuento."); return; }
@@ -192,6 +196,7 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
         localStorage.setItem(key, JSON.stringify(operation));
         persisted = true;
         try {
+          invalidateWorkspaceViews(queryClient, userId, workspace);
           const result = await submitSettlement(workspace, operation, pin);
           localStorage.removeItem(key);
           setSettledTotal(result.total);
@@ -254,13 +259,13 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
   if (!verified && journalReady && entryStep === "employee") return <EmployeePickerDialog tableName={name} members={employees.map(asTeamMember)} onChoose={(member) => { const chosen = employees.find((person) => person.legacyId === member.id); if (chosen) { setOperatorId(chosen.id); setError(""); setEntryStep("covers"); } }} onClose={onClose} />;
   if (!verified && journalReady && entryStep === "covers" && employee) return <CoversDialog tableName={name} operator={asTeamMember(employee)} covers={guests} onCoversChange={setGuests} onBack={() => setEntryStep("employee")} onConfirm={() => setVerified(true)} />;
   if (!verified && journalReady && entryStep === "pin" && employee) return <EmployeePinDialog operator={asTeamMember(employee)} tableName={name} purpose="enter" pin={pin} error={error} busy={busy} offline={offline} onPinChange={setPin} onClose={() => { if (account.operator) onClose(); else setEntryStep("covers"); }} onConfirm={() => void verify()} />;
-  const editingAccount = verified && (!saved || editingDraft) && settledTotal === null;
+  const editingAccount = verified && (!saved || editingDraft || savingOperation) && settledTotal === null;
   return <div className={`modal-scrim account-scrim ${editingAccount ? "account-dialog-scrim" : "operator-pin-scrim"}`} onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) close(); }}>
-    <section ref={modal} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="server-account-title" className={editingAccount ? "table-account-drawer" : "acrylic-modal operator-pin-modal"}>
+    <section ref={modal} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="server-account-title" inert={savingOperation || undefined} className={editingAccount ? "table-account-drawer" : "acrylic-modal operator-pin-modal"}>
       <button type="button" className="modal-close" aria-label="Cerrar cuenta" disabled={busy} onClick={() => close()}><X size={19} /></button>
       <header className={editingAccount ? "account-heading" : "text-center"}><div className="account-heading-content">{!verified && <div className="operator-pin-icon"><KeyRound size={21} /></div>}<h2 id="server-account-title" className="text-xl font-semibold">{name}</h2>{editingAccount ? <div className="account-heading-meta"><div className="account-guests"><button type="button" className="account-guests-trigger" aria-label={`Editar cantidad de personas: ${guests}`} aria-expanded={guestsOpen} onClick={() => setGuestsOpen(!guestsOpen)}><UsersRound size={15} /> {guests} {guests === 1 ? "persona" : "personas"} <ChevronDown size={13} /></button>{guestsOpen && <div className="account-guests-popover" role="group" aria-label="Modificar cantidad de personas"><span>Cubiertos</span><div><button type="button" aria-label="Restar una persona" disabled={guests <= 1} onClick={() => setGuests(Math.max(1, guests - 1))}><Minus size={14} /></button><strong aria-live="polite">{guests}</strong><button type="button" aria-label="Sumar una persona" disabled={guests >= 1000} onClick={() => setGuests(Math.min(1000, guests + 1))}><Plus size={14} /></button></div></div>}</div><div className="account-operator"><button type="button" className="account-operator-trigger" aria-label="Cambiar responsable" aria-expanded={operatorMenuOpen} disabled={offline || changed || !account.operator || busy} title={changed ? "Guardá la cuenta antes de cambiar el responsable" : offline ? "Conectate para cambiar el responsable" : "Cambiar responsable"} onClick={() => setOperatorMenuOpen(!operatorMenuOpen)}><UserRound size={15} /> <span>{employee?.name} <small>· {employee?.role}</small></span><ChevronDown size={13} /></button>{operatorMenuOpen && <div className="account-operator-menu" role="group" aria-label="Elegir responsable">{employees.filter((person) => person.id !== account.operator?.id).map((person) => <button type="button" key={person.id} onClick={() => { setNextOperatorId(person.id); setNextPin(""); setError(""); setOperatorMenuOpen(false); }}><span className="account-operator-info"><strong>{person.name}</strong><small>{person.role}</small></span></button>)}</div>}</div></div> : <p className="mt-1 text-xs text-[var(--muted)]">{offline ? "Borrador local · pendiente de verificación" : "Verificar empleado"}</p>}</div>{editingAccount && <div className="account-heading-categories" ref={setCategoryContainer} />}</header>
       {error && !nextOperatorId && <p role="alert" className="mt-3 text-sm text-red-500">{error}</p>}
-      {confirmExit && <div role="status" className="ticket-clear-confirm"><span>Presioná Escape otra vez para guardar y salir{offline ? " en este dispositivo" : ""}.</span><button type="button" onClick={() => setConfirmExit(false)}>Seguir en la mesa</button><button type="button" disabled={busy} onClick={() => save()}>Guardar y salir</button></div>}
+      {confirmExit && !savingOperation && <div role="status" className="ticket-clear-confirm"><span>Presioná Escape otra vez para guardar y salir{offline ? " en este dispositivo" : ""}.</span><button type="button" onClick={() => setConfirmExit(false)}>Seguir en la mesa</button><button type="button" disabled={busy} onClick={() => save()}>Guardar y salir</button></div>}
       {settledTotal !== null ? <div className="mt-5 grid gap-4"><p role="status" className="text-sm">Cobro registrado por {formatSettlementAmount(settledTotal)}. La mesa quedó cerrada.</p><button type="button" className="button primary w-fit" onClick={onSaved}>Volver al plano</button></div> : !verified ? <form onSubmit={(event) => { event.preventDefault(); void verify(); }} className="mt-5 grid gap-3">
         <p className="text-sm">{offline ? "Seleccioná el responsable. El código se verificará al sincronizar; este borrador no es una comanda confirmada." : "Ingresá el código del responsable para gestionar la cuenta."}</p>
         <label className="field">Responsable<select required disabled={!!account.operator || busy} value={operatorId} onChange={(event) => setOperatorId(event.target.value)}><option value="">Seleccioná un empleado</option>{employees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
@@ -268,7 +273,7 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
         {!offline && <label className="field operator-pin-field !text-center">Código de cuatro números<span className="relative mx-auto block w-full max-w-[240px] rounded-xl focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-[var(--brand)]"><input className="!absolute !inset-0 !z-10 !h-full !w-full cursor-text !opacity-0" autoFocus type="password" inputMode="numeric" autoComplete="off" value={pin} maxLength={4} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} /><span className="grid grid-cols-4 gap-2" aria-hidden="true">{Array.from({ length: 4 }, (_, index) => <span key={index} className="grid h-13 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xl">{index < pin.length ? "●" : <span className="text-[var(--muted)] opacity-40">·</span>}</span>)}</span></span></label>}
         <button className="button primary w-full" disabled={busy || !journalReady || !employee || (!offline && pin.length !== 4)}><Check size={16} /> Continuar</button>
       </form> : <>
-        {saved && !editingDraft ? pendingOperation ? <PendingAccountReview operation={pendingOperation} current={currentAccount} conflict={conflict} offline={offline} busy={busy} products={products} onRetry={() => void retry()} onDiscard={() => void discardPending()} editable={!!draft} onEdit={editDraft} /> : <p role="alert" className="mt-5 text-sm">No se puede leer el borrador. Sus datos se conservaron en este dispositivo.</p> : <div className="account-body">
+        {saved && !editingDraft && !savingOperation ? pendingOperation ? <PendingAccountReview operation={pendingOperation} current={currentAccount} conflict={conflict} offline={offline} busy={busy} products={products} onRetry={() => void retry()} onDiscard={() => void discardPending()} editable={!!draft} onEdit={editDraft} /> : <p role="alert" className="mt-5 text-sm">No se puede leer el borrador. Sus datos se conservaron en este dispositivo.</p> : <div className="account-body">
           <PosCatalog products={catalogProducts} categories={catalogCategories} onAddProduct={add} categoryContainer={categoryContainer} />
           <PosAccountTicket table={ticketTable} lines={ticketLines} selectedLineId={selectedLine} onSelectLine={setSelectedLine}
             onEditLine={(line, mode) => mode === "move" ? setTransferLine(line.id) : setEditingLine(line.id)} onChangeQuantity={(id, amount) => { const item = items.find((line) => line.id === id); if (!item) return; const quantity = item.quantity + amount; setBillRequested(false); if (quantity <= 0) { setItems((current) => current.filter((line) => line.id !== id)); setSelectedLine(null); const nextSubtotal = subtotal - item.quantity * (item.unitPrice - item.unitDiscount); setDiscount(Math.min(discount, Math.max(0, nextSubtotal))); } else if (quantity <= 10000) { update(id, { quantity }); const nextSubtotal = subtotal + amount * (item.unitPrice - item.unitDiscount); setDiscount(Math.min(discount, Math.max(0, nextSubtotal))); } }}

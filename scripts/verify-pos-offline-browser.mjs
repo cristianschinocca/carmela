@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
 
-const base = 'http://127.0.0.1:5187';
+const base = process.env.POS_TEST_BASE ?? 'http://127.0.0.1:5187';
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -9,19 +9,28 @@ try {
   const user = { id: 'offline-user', name: 'Usuario', email: 'offline@example.com', role: 'user' };
   const tableId = '550e8400-e29b-41d4-a716-446655440000', employeeId = '550e8400-e29b-41d4-a716-446655440001', productId = '550e8400-e29b-41d4-a716-446655440002';
   const freeTableId = '550e8400-e29b-41d4-a716-446655440009';
-  let signedIn = false, verificationRequests = 0;
+  let signedIn = false, verificationRequests = 0, workspaceRequests = 0, teamRequests = 0, floorRequests = 0, accountRequests = 0;
+  let releaseFloor;
+  const floorGate = new Promise(resolve => { releaseFloor = resolve; });
   let account = { id: tableId, clientKey: 'mesa-1', version: 0, guests: 2, discount: 0, billRequested: false, operator: { id: employeeId, legacyId: 1, name: 'Ana', active: true }, items: [{ id: '550e8400-e29b-41d4-a716-446655440003', productId, productLegacyId: 1, quantity: 1, unitPrice: 2000, unitDiscount: 0, note: '' }] };
   let saves = 0;
+  let releaseSave, notifySaveStarted;
+  const saveStarted = new Promise(resolve => { notifySaveStarted = resolve; });
+  const saveGate = new Promise(resolve => { releaseSave = resolve; });
+  let failEmptySave = true, pendingSaveId;
   let freeAccount = { id: freeTableId, clientKey: 'mesa-2', version: 0, guests: 0, discount: 0, billRequested: false, operator: null, items: [] };
   await page.route('**/api/auth/get-session', r => r.fulfill({ json: signedIn ? { user, session: { id: 's', userId: user.id, expiresAt: '2099-01-01T00:00:00.000Z' } } : null }));
   await page.route('**/api/auth/sign-in/email', r => { signedIn = true; return r.fulfill({ json: { user, token: 'test-token' } }); });
-  await page.route('**/api/workspaces', r => r.fulfill({ json: [{ id: 'cafe', name: 'Café', status: 'active', storageMode: 'shared' }] }));
-  await page.route('**/api/workspaces/cafe/pos/floor', r => r.fulfill({ json: { version: 1, initialized: true, sectors: [{ id: 'salon', label: 'Salón', description: 'Mesas interiores', limit: 60, columns: 8, start: 1, minHeight: 186 }], tables: [{ id: 'mesa-1', area: 'salon', name: 'Mesa 1', x: 0, y: 0, slot: 0, hasAccount: true }, { id: 'mesa-2', area: 'salon', name: 'Mesa 2', x: 0, y: 0, slot: 1, hasAccount: !!freeAccount.operator }] } }));
-  await page.route('**/api/workspaces/cafe/pos/accounts', r => {
-    if (r.request().method() === 'GET') return r.fulfill({ json: [account, freeAccount] });
+  await page.route('**/api/workspaces', r => { workspaceRequests++; return r.fulfill({ json: [{ id: 'cafe', name: 'Café', status: 'active', storageMode: 'shared' }] }); });
+  await page.route('**/api/workspaces/cafe/pos/floor', async r => { floorRequests++; if (floorRequests === 2) await floorGate; return r.fulfill({ json: { version: 1, initialized: true, sectors: [{ id: 'salon', label: 'Salón', description: 'Mesas interiores', limit: 60, columns: 8, start: 1, minHeight: 186 }], tables: [{ id: 'mesa-1', area: 'salon', name: 'Mesa 1', x: 0, y: 0, slot: 0, hasAccount: true }, { id: 'mesa-2', area: 'salon', name: 'Mesa 2', x: 0, y: 0, slot: 1, hasAccount: !!freeAccount.operator }] } }); });
+  await page.route('**/api/workspaces/cafe/pos/accounts', async r => {
+    if (r.request().method() === 'GET') { accountRequests++; return r.fulfill({ json: [account, freeAccount] }); }
     const body = r.request().postDataJSON();
     assert.equal(body.employeePin, '1937');
     if (body.tableId === freeTableId) {
+      if (body.items.length && freeAccount.version === 0) { notifySaveStarted(); await saveGate; }
+      if (!body.items.length && failEmptySave) { failEmptySave = false; pendingSaveId = body.id; return r.fulfill({ status: 503, json: { error: 'No se pudo confirmar el guardado.' } }); }
+      if (!body.items.length && pendingSaveId) assert.equal(body.id, pendingSaveId);
       freeAccount = { ...freeAccount, version: freeAccount.version + 1, guests: body.items.length ? body.guests : 0, operator: body.items.length ? { id: employeeId, legacyId: 1, name: 'Ana', active: true } : null, items: body.items.map(item => ({ ...item, productLegacyId: 1 })) };
       return r.fulfill({ json: { version: freeAccount.version, replayed: false } });
     }
@@ -30,7 +39,7 @@ try {
     account = { ...account, version: account.version + 1, items: body.items.map(item => ({ ...item, productLegacyId: 1 })) };
     return r.fulfill({ json: { version: account.version, replayed: false } });
   });
-  await page.route('**/api/workspaces/cafe/team/attendance/status', r => r.fulfill({ json: [{ id: employeeId, legacyId: 1, name: 'Ana', role: 'Mozo', clockedIn: true }] }));
+  await page.route('**/api/workspaces/cafe/team/attendance/status', r => { teamRequests++; return r.fulfill({ json: [{ id: employeeId, legacyId: 1, name: 'Ana', role: 'Mozo', clockedIn: true }] }); });
   await page.route('**/api/workspaces/cafe/team/employees/verify-code', r => { verificationRequests++; return r.request().postDataJSON().pin === '1937' ? r.fulfill({ status: 204 }) : r.fulfill({ status: 400, json: { error: 'Código incorrecto.' } }); });
   await page.route('**/api/workspaces/cafe/catalog/products**', r => r.fulfill({ json: { items: [{ id: productId, categoryId: 'category', name: 'Café', legacyId: 1, available: true, price: 2000 }], nextOffset: null } }));
   await page.route('**/api/workspaces/cafe/catalog/categories', r => r.fulfill({ json: [{ id: 'category', name: 'Café', position: 0 }] }));
@@ -41,6 +50,32 @@ try {
   await page.getByRole('button', { name: 'Ingresar al panel' }).click();
   await page.getByRole('button', { name: 'Punto de venta', exact: true }).click();
   await page.getByRole('button', { name: 'Abrir Mesa 1, ocupada' }).waitFor();
+  const originalStage = await page.locator('.floor-stage').boundingBox();
+  const originalPadding = await page.locator('.floor-stage').evaluate(node => getComputedStyle(node).padding);
+  assert.equal(teamRequests, 1, 'El equipo se consulta una sola vez al abrir el POS.');
+  const before = { workspaces: workspaceRequests, team: teamRequests, floor: floorRequests, accounts: accountRequests };
+  await page.getByRole('button', { name: 'Resumen', exact: true }).click();
+  await page.getByText('Ventas del día', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Punto de venta', exact: true }).click();
+  await page.getByText('Actualizando mesas…').waitFor();
+  assert.equal(await page.locator('[inert][aria-hidden="true"] .floor-table').count(), 2, 'El plano en memoria se muestra sin interacción.');
+  const previewStage = page.locator('[inert][aria-hidden="true"] .floor-stage');
+  assert.equal(await previewStage.evaluate(node => getComputedStyle(node).padding), originalPadding, 'La vista previa conserva el mismo espaciado del plano.');
+  await page.waitForTimeout(350); // Termina la transición de navegación antes de medir.
+  const previewBounds = await previewStage.boundingBox();
+  assert.ok(Math.abs(previewBounds.x - originalStage.x) < 1 && Math.abs(previewBounds.width - originalStage.width) < 1, 'El plano no cambia de posición ni de ancho al volver.');
+  assert.equal(await page.getByRole('button', { name: 'Abrir Mesa 1, ocupada' }).count(), 0, 'No se puede operar hasta verificar el servidor.');
+  // Otra terminal solicitó la cuenta mientras el plano estaba en memoria.
+  account = { ...account, billRequested: true };
+  releaseFloor();
+  await page.getByRole('button', { name: 'Abrir Mesa 1, cuenta solicitada' }).waitFor();
+  const refreshedBounds = await page.locator('.floor-stage').boundingBox();
+  assert.ok(Math.abs(previewBounds.x - refreshedBounds.x) < 1 && Math.abs(previewBounds.y - refreshedBounds.y) < 1 && Math.abs(previewBounds.width - refreshedBounds.width) < 1, 'La actualización conserva la posición y el ancho del plano.');
+  account = { ...account, billRequested: false };
+  assert.equal(workspaceRequests, before.workspaces, 'La lista reciente de cafeterías se reutiliza.');
+  assert.equal(teamRequests, before.team + 1, 'El equipo se verifica nuevamente una sola vez.');
+  assert.equal(floorRequests, before.floor + 1, 'El plano se consulta nuevamente.');
+  assert.equal(accountRequests, before.accounts + 1, 'Las cuentas se consultan nuevamente.');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
   await page.getByRole('button', { name: 'Punto de venta', exact: true }).click();
@@ -57,6 +92,7 @@ try {
       return request;
     };
   });
+  await page.locator('.floor-board').evaluate(element => { element.dataset.testIdentity = 'original'; });
   await page.getByRole('button', { name: 'Abrir Mesa 2, libre' }).click();
   assert.equal(await page.getByText('Ingresá el código del responsable para gestionar la cuenta.').count(), 0);
   await page.getByRole('button', { name: 'Trabajar como Ana' }).click();
@@ -69,19 +105,30 @@ try {
   await page.getByRole('button', { name: 'Abrir mesa', exact: true }).click();
   await page.getByRole('button', { name: 'Agregar Café' }).click();
   assert.equal(await page.locator('input[aria-label="Código de Ana"]').count(), 0);
-  await page.getByRole('button', { name: 'Cerrar cuenta' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByText(/Escape otra vez para guardar/).waitFor();
+  await page.keyboard.press('Escape');
   await page.locator('input[aria-label="Código de Ana"]').fill('0000');
   await page.getByRole('button', { name: 'Confirmar y salir' }).click();
   await page.getByText('Código incorrecto.').first().waitFor();
   assert.equal(freeAccount.operator, null);
   await page.locator('input[aria-label="Código de Ana"]').fill('1937');
   await page.getByRole('button', { name: 'Confirmar y salir' }).click();
+  await saveStarted;
+  assert.equal(await page.getByText('Hay cambios pendientes. Revisalos y sincronizalos antes de editar.').count(), 0);
+  assert.equal(await page.getByText('Borrador de este dispositivo').count(), 0);
+  assert.equal(await page.locator('.table-account-drawer').count(), 1);
+  releaseSave();
   await page.getByRole('button', { name: 'Abrir Mesa 2, ocupada' }).waitFor();
+  assert.equal(await page.locator('.floor-board').getAttribute('data-test-identity'), 'original');
   await page.getByRole('button', { name: 'Abrir Mesa 2, ocupada' }).click();
   await page.locator('input[aria-label="Código de Ana"]').fill('1937');
   await page.getByRole('button', { name: 'Verificar y entrar' }).click();
   await page.getByRole('button', { name: 'Restar una unidad de Café' }).click();
   await page.getByRole('button', { name: 'Cerrar cuenta' }).click();
+  await page.getByText('No se pudo confirmar el guardado.').waitFor();
+  await page.getByText('Borrador de este dispositivo').waitFor();
+  await page.getByRole('button', { name: 'Sincronizar cambios' }).click();
   await page.getByRole('button', { name: 'Abrir Mesa 2, libre' }).waitFor();
   assert.equal(freeAccount.guests, 0);
   assert.equal(freeAccount.operator, null);

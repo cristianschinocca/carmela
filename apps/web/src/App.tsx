@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ShoppingBag,
   Wallet,
@@ -55,6 +56,7 @@ import {
 } from "./stores/workspace";
 
 export function App() {
+  const queryClient = useQueryClient();
   const [sessionMember, setSessionMember] = useState<SessionUser | null>(null);
   const [offlineMode, setOfflineMode] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
@@ -153,6 +155,7 @@ export function App() {
     setProfileOpen(false);
   };
   const login = (user: SessionUser, offline = false) => {
+    if (sessionMember?.id !== user.id) { void queryClient.cancelQueries(); queryClient.clear(); }
     setSessionMember(user);
     setOfflineMode(offline);
     setPage(offline ? "Punto de venta" : isSuperadmin(user) ? "Superadmin" : "Resumen");
@@ -169,6 +172,8 @@ export function App() {
       toast("No se pudo cerrar la sesión. Intentá nuevamente.");
       return;
     }
+    await queryClient.cancelQueries();
+    queryClient.clear();
     clearOfflineAccess();
     setSessionMember(null);
     setOfflineMode(false);
@@ -345,15 +350,15 @@ export function App() {
                         onToast={toast}
                       />
                     ) : visiblePage === "Productos" ? (
-                      <ServerCatalog key={sessionMember.id} />
+                      <ServerCatalog key={sessionMember.id} userId={sessionMember.id} />
                     ) : visiblePage === "Stock" ? (
-                      <StockWorkspace products={products} stock={stock} onStockChange={setStock} onToast={toast} />
+                      <StockWorkspace userId={sessionMember!.id} products={products} stock={stock} onStockChange={setStock} onToast={toast} />
                     ) : visiblePage === "Menú digital" ? (
                       <MenuAdminPage products={products} categories={categoryList} openMenu={openMenu} />
                     ) : visiblePage === "Reportes" ? (
                       <SalesReports products={products} userId={sessionMember!.id} />
                     ) : visiblePage === "Equipo" ? (
-                      <ServerTeamManager key={sessionMember!.id} />
+                      <ServerTeamManager key={sessionMember!.id} userId={sessionMember!.id} />
                     ) : visiblePage === "Superadmin" && isSuperadmin(sessionMember) ? (
                       <SuperadminPage currentUser={sessionMember} />
                     ) : visiblePage === "Fichaje" ? (

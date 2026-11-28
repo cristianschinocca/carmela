@@ -165,8 +165,9 @@ try {
   }
   assert.ok(detailedRequests.length >= 4);
   const previous = new Date(); previous.setDate(previous.getDate() - 14);
-  const previousDate = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}-${String(previous.getDate()).padStart(2, '0')}`;
-  await page.getByLabel('Fecha del reporte').fill(previousDate);
+  await page.getByRole('button', { name: /^Fecha del reporte:/ }).click();
+  if (previous.getMonth() !== new Date().getMonth() || previous.getFullYear() !== new Date().getFullYear()) await page.getByRole('button', { name: 'Mes anterior' }).click();
+  await page.getByRole('button', { name: new Intl.DateTimeFormat('es-AR', { dateStyle: 'full' }).format(previous), exact: true }).click();
   await page.getByRole('button', { name: 'Mostrar reporte' }).click();
   await page.getByText('Sin ventas registradas', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Volver al resumen' }).click();

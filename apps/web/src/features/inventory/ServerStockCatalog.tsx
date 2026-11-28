@@ -1,4 +1,6 @@
+import { CACHE_FRESH_MS, cachedSingleWorkspace, invalidateWorkspaceViews, loadWorkspaces } from "../cache/workspaceCache";
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Product } from "../../data";
 import { Ingredients } from "../../stock/components/Ingredients";
 import { Recipes } from "../../stock/components/Recipes";
@@ -8,7 +10,7 @@ import { catalogClient, type CatalogWorkspace } from "../catalog/catalogClient";
 type Ingredient = { id: string; name: string; unit: Unit; quantity: string; minimum: string; version: number };
 type Recipe = { id: string; name: string; productId: string; version: number; ingredients: { ingredientId: string; quantity: string; unit: Unit }[] };
 type Data = { catalog: StockCatalog; products: Product[]; productIds: Map<number, string>; ingredients: Ingredient[]; recipes: Recipe[] };
-type Props = { section: "insumos" | "recetas"; notify: (message: string) => void };
+type Props = { userId: string; section: "insumos" | "recetas"; notify: (message: string) => void };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...options });
@@ -35,38 +37,42 @@ async function load(id: string): Promise<Data> {
   };
 }
 
-export function ServerStockCatalog({ section, notify }: Props) {
-  const [workspaces, setWorkspaces] = useState<CatalogWorkspace[]>([]);
-  const [workspace, setWorkspace] = useState("");
-  const [data, setData] = useState<Data | null>(null);
+export function ServerStockCatalog({ userId, section, notify }: Props) {
+  const queryClient = useQueryClient();
+  const [workspaces, setWorkspaces] = useState<CatalogWorkspace[]>(() => { const cached = cachedSingleWorkspace(queryClient, userId); return cached ? [cached] : []; });
+  const [workspace, setWorkspace] = useState(() => cachedSingleWorkspace(queryClient, userId)?.id ?? "");
+  const [data, setData] = useState<Data | null>(() => { const id = cachedSingleWorkspace(queryClient, userId)?.id; return id ? queryClient.getQueryData<Data>(["stock-catalog", userId, id]) ?? null : null; });
   const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [loadingWorkspaces, setLoadingWorkspaces] = useState(true);
   const [error, setError] = useState("");
   const saving = useRef(false);
   const generation = useRef(0);
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    void catalogClient.workspaces().then((items) => {
+    setLoadingWorkspaces(true); setError("");
+    void loadWorkspaces(queryClient, userId).then((items) => {
       if (!active) return;
       const available = items.filter((item) => item.status === "active");
       setWorkspaces(available);
+      if (workspace && !available.some((item) => item.id === workspace)) { setData(null); setWorkspace(""); }
       if (available.length === 1) setWorkspace(available[0].id);
-      if (!available.length) setError("No hay una cafetería activa vinculada a esta cuenta.");
-    }).catch(() => { if (active) setError("No se pudieron cargar las cafeterías."); }).finally(() => { if (active) setLoading(false); });
+      if (!available.length) { setWorkspace(""); setData(null); setError("No hay una cafetería activa vinculada a esta cuenta."); }
+    }).catch(() => { if (active) { setData(null); setWorkspace(""); setError("No se pudieron cargar las cafeterías."); } }).finally(() => { if (active) setLoadingWorkspaces(false); });
     return () => { active = false; };
-  }, [revision]);
+  }, [revision, queryClient, userId]);
   useEffect(() => {
     const current = ++generation.current;
-    setData(null);
-    if (!workspace) return;
+    if (!workspace) { setData(null); return; }
+    const key = ["stock-catalog", userId, workspace] as const;
+    setData(queryClient.getQueryData<Data>(key) ?? null);
     setLoading(true); setError("");
-    void load(workspace).then((result) => { if (current === generation.current) setData(result); }).catch((reason: unknown) => { if (current === generation.current) setError(reason instanceof Error ? reason.message : "No se pudo cargar stock."); }).finally(() => { if (current === generation.current) setLoading(false); });
+    void queryClient.fetchQuery({ queryKey: key, staleTime: CACHE_FRESH_MS, queryFn: () => load(workspace) }).then((result) => { if (current === generation.current) setData(result); }).catch((reason: unknown) => { if (current === generation.current) { setData(null); queryClient.removeQueries({ queryKey: key, exact: true }); setError(reason instanceof Error ? reason.message : "No se pudo cargar stock."); } }).finally(() => { if (current === generation.current) setLoading(false); });
     return () => { generation.current++; };
-  }, [workspace, revision]);
+  }, [workspace, revision, userId, queryClient]);
 
   const update = async (next: StockCatalog) => {
-    if (!data || !workspace || saving.current) return false;
+    if (!data || !workspace || loading || loadingWorkspaces || saving.current) return false;
     const before = section === "insumos" ? data.catalog.ingredients : data.catalog.recipes;
     const after = section === "insumos" ? next.ingredients : next.recipes;
     const removed = before.filter((item) => !after.some((candidate) => candidate.id === item.id));
@@ -90,20 +96,21 @@ export function ServerStockCatalog({ section, notify }: Props) {
     saving.current = true; setError("");
     const current = generation.current;
     try {
+      invalidateWorkspaceViews(queryClient, userId, workspace);
       await request(target, { method: removed.length ? "DELETE" : previous ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const result = await load(workspace);
-      if (current === generation.current) setData(result);
+      if (current === generation.current) { queryClient.setQueryData(["stock-catalog", userId, workspace], result); setData(result); }
       return true;
     } catch (reason) {
-      if (current === generation.current) { setData(null); setError(`${reason instanceof Error ? reason.message : "No se pudo confirmar el cambio."} Actualizá antes de volver a intentarlo.`); }
+      if (current === generation.current) { queryClient.removeQueries({ queryKey: ["stock-catalog", userId, workspace], exact: true }); setData(null); setError(`${reason instanceof Error ? reason.message : "No se pudo confirmar el cambio."} Actualizá antes de volver a intentarlo.`); }
       return false;
     } finally { saving.current = false; }
   };
   return <div className="grid gap-4">
     <p className="text-sm text-[var(--muted)]">Insumos y recetas de la cafetería. Los proveedores y los descuentos por ventas aún se gestionan localmente.</p>
-    {workspaces.length > 1 && <label>Cafetería <select aria-label="Cafetería" value={workspace} onChange={(event) => setWorkspace(event.target.value)}><option value="">Seleccionar cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-    {loading && <p role="status">Cargando…</p>}
+    {workspaces.length > 1 && <label>Cafetería <select aria-label="Cafetería" value={workspace} onChange={(event) => { setData(null); setWorkspace(event.target.value); }}><option value="">Seleccionar cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+    {(loading || loadingWorkspaces) && !data && <p role="status">Cargando…</p>}
     {error && <p role="alert">{error} <button type="button" className="button" onClick={() => setRevision((value) => value + 1)}>Actualizar</button></p>}
-    {!loading && data && (section === "insumos" ? <Ingredients catalog={data.catalog} update={update} notify={notify} /> : <Recipes catalog={data.catalog} products={data.products} update={update} notify={notify} server />)}
+    {data && <div inert={loading || loadingWorkspaces || undefined}>{section === "insumos" ? <Ingredients catalog={data.catalog} update={update} notify={notify} /> : <Recipes catalog={data.catalog} products={data.products} update={update} notify={notify} server />}</div>}
   </div>;
 }
