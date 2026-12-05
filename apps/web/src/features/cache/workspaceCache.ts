@@ -10,7 +10,7 @@ export function cachedSingleWorkspace(client: QueryClient, userId: string): Cata
   return active.length === 1 ? active[0] : undefined;
 }
 export function invalidateWorkspaceViews(client: QueryClient, userId: string, workspaceId: string) {
-  for (const kind of ["catalog", "product-stock", "stock-catalog", "team", "attendance", "sales-summary", "sales-report"]) {
+  for (const kind of ["overview", "catalog", "product-stock", "stock-catalog", "team", "attendance", "sales-summary", "sales-report"]) {
     void client.invalidateQueries({ queryKey: [kind, userId, workspaceId] });
   }
 }

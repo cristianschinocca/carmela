@@ -16,7 +16,7 @@ import {
 import type { Product } from "../../data";
 import { money } from "../../data";
 import { fadeUp, staggerContainer } from "../../motion";
-import { loadSales, type SaleRecord, type SaleLineRecord } from "../../stores/sales";
+import { type SaleRecord, type SaleLineRecord } from "../../stores/sales";
 import { WeeklySalesChart } from "../../features/dashboard/WeeklySalesChart";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -65,7 +65,6 @@ export function DetailedSalesReport({ products, userId }: { products: Product[];
       const last = localStorage.getItem(`mistro.pos.workspace.${userId}`);
       const workspace = workspaces.length === 1 ? workspaces[0] : workspaces.find((item) => item.id === last);
       if (!workspace) throw new Error("Seleccioná una cafetería en el punto de venta para consultar sus reportes.");
-      if (workspace.storageMode === "legacy") { if (active) { setSales(loadSales()); setReportProducts(products); setRemote(false); } return; }
       if (workspace.storageMode !== "shared") throw new Error("No se pudo determinar el origen del reporte.");
       const query = new URLSearchParams({ from: start.toISOString(), to: end.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       cacheKey = ["sales-report", userId, workspace.id, query.toString()] as const;

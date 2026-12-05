@@ -19,7 +19,7 @@ export function Suppliers({ catalog, update, notify }: Props) {
     const item = { ...draft, name, contact: draft.contact.trim(), phone: draft.phone.trim(), email: draft.email.trim(), notes: draft.notes.trim() };
     const suppliers = catalog.suppliers.some((supplier) => supplier.id === item.id) ? catalog.suppliers.map((supplier) => supplier.id === item.id ? item : supplier) : [...catalog.suppliers, item];
     if (await update({ ...catalog, suppliers })) { setDraft(null); notify("Proveedor guardado."); }
-    else setError("No se pudo guardar. Revisá el almacenamiento del navegador y volvé a intentar.");
+    else setError("No se pudo confirmar el guardado. Actualizá la vista antes de reintentar.");
   };
   const remove = async (supplier: Supplier) => {
     if (supplierInUse(catalog, supplier.id)) { notify("Desvinculá este proveedor de los insumos antes de eliminarlo."); return; }

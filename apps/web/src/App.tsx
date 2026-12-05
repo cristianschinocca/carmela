@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Dialog } from "radix-ui";
 import {
   ShoppingBag,
   Wallet,
@@ -19,21 +20,12 @@ import {
 } from "./data";
 import { ConnectedTablePOS } from "./pos/ConnectedTablePOS";
 import { PaidTablesDialog } from "./components/pos/PaidTablesDialog";
-import { ServerCatalog } from "./features/catalog/ServerCatalog";
-import { StockWorkspace } from "./stock/StockWorkspace";
 import { StockAlerts } from "./components/stock/StockAlerts";
 import { loadStock, productsWithStock, type Stock } from "./stores/inventory";
-import { ServerTeamManager } from "./features/team/ServerTeamManager";
-import { ServerAttendanceManager } from "./features/team/ServerAttendanceManager";
-import { SalesReports } from "./components/reports/SalesReports";
-import { CashRegister } from "./components/cash/CashRegister";
 import { ConnectedCashRegister } from "./features/cash/ConnectedCashRegister";
-import { cashMovementImpact, isCashExpense, type CashExpense } from "./stores/cash";
-import { PublicMenu } from "./components/menu/PublicMenu";
 import { LoginPage } from "./components/auth/LoginPage";
 import { authClient, isSuperadmin, type SessionUser } from "./features/auth/authClient";
 import { clearOfflineAccess, clearPendingSignOut, hasPendingSignOut, markPendingSignOut } from "./features/auth/offlineAccess";
-import { SuperadminPage } from "./features/superadmin/SuperadminPage";
 import { SuperadminLoginPage } from "./features/superadmin/SuperadminLoginPage";
 import { useDashboardTheme } from "./hooks/useDashboardTheme";
 import {
@@ -43,17 +35,13 @@ import {
   toastVariants,
 } from "./motion";
 import { OverviewPage } from "./features/dashboard/OverviewPage";
-import { MenuAdminPage } from "./features/menu/MenuAdminPage";
-import { SettingsPage } from "./features/settings/SettingsPage";
 import { WorkspaceSidebar } from "./features/shell/WorkspaceSidebar";
-import {
-  CATEGORY_STORAGE,
-  CASH_EXPENSE_STORAGE,
-  PRODUCT_STORAGE,
-  loadCategories,
-  loadCashExpenses,
-  loadProducts,
-} from "./stores/workspace";
+import { PublicMenuPage } from "./features/menu/PublicMenuPage";
+import { workspaceKey } from "./features/cache/workspaceCache";
+import type { CatalogWorkspace } from "./features/catalog/catalogClient";
+
+
+import { ServerCatalog, StockWorkspace, ServerTeamManager, ServerAttendanceManager, SalesReports, SuperadminPage, MenuAdminPage, SettingsPage, preloadSection } from "./features/shell/sectionModules";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -62,28 +50,27 @@ export function App() {
   const [reconnecting, setReconnecting] = useState(false);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [products] = useState<Product[]>(loadProducts);
+  const [products] = useState<Product[]>([]);
   const [stock, setStock] = useState<Stock>(loadStock);
-  const [categoryList] = useState<string[]>(loadCategories);
+  const [categoryList] = useState<string[]>([]);
   const [page, setPage] = useState("Resumen");
   const [cashOpen, setCashOpen] = useState(false);
-  const [salesOpen, setSalesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cashMode, setCashMode] = useState<"movements" | "count">("movements");
-  const [publicView, setPublicView] = useState(location.hash === "#menu");
+  const [salesOpen, setSalesOpen] = useState(false);
+  const [publicView, setPublicView] = useState(location.hash === "#menu" || location.hash.startsWith("#menu/"));
+  const [publicWorkspace, setPublicWorkspace] = useState(location.hash.startsWith("#menu/") ? location.hash.slice(6) : "");
   useEffect(() => {
-    document.title = publicView ? "Carmela — Salumería y café" : "Mistro — Gestión de cafeterías";
+    document.title = publicView ? "Menú digital — Mistro" : "Mistro — Gestión de cafeterías";
   }, [publicView]);
   const [publicThemeActive, setPublicThemeActive] = useState(
-    location.hash === "#menu",
+    location.hash === "#menu" || location.hash.startsWith("#menu/"),
   );
   const { darkMode, setDarkMode } = useDashboardTheme(publicThemeActive || !sessionMember);
   const [side, setSide] = useState(false);
   const [notice, setNotice] = useState("");
   const [period, setPeriod] = useState("Hoy");
   const [selected, setSelected] = useState<Product | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [cashLegacy, setCashLegacy] = useState(false);
-  const [cashExpenses, setCashExpenses] = useState<CashExpense[]>(loadCashExpenses);
   useEffect(() => {
     let active = true;
     const finishSignOut = async () => {
@@ -123,23 +110,9 @@ export function App() {
     }
   }, [sessionLoading, sessionMember, offlineMode, publicView]);
   useEffect(() => {
-    localStorage.setItem(PRODUCT_STORAGE, JSON.stringify(products));
-  }, [products]);
-  useEffect(() => {
-    localStorage.setItem(CATEGORY_STORAGE, JSON.stringify(categoryList));
-  }, [categoryList]);
-  useEffect(() => {
-    localStorage.setItem(CASH_EXPENSE_STORAGE, JSON.stringify(cashExpenses));
-  }, [cashExpenses]);
-  const cashExpenseTotal = cashExpenses.filter(isCashExpense).reduce(
-    (sum, expense) => sum + expense.amount,
-    0,
-  );
-  const cashPaidExpenses = cashExpenses
-    .reduce((sum, expense) => sum - cashMovementImpact(expense), 0);
-  useEffect(() => {
     const syncPublicView = () => {
-      const nextPublicView = location.hash === "#menu";
+      const nextPublicView = location.hash === "#menu" || location.hash.startsWith("#menu/");
+      setPublicWorkspace(location.hash.startsWith("#menu/") ? location.hash.slice(6) : "");
       if (nextPublicView) setPublicThemeActive(true);
       setPublicView(nextPublicView);
     };
@@ -180,13 +153,16 @@ export function App() {
     setProfileOpen(false);
     setSide(false);
     setCashOpen(false);
+    setSettingsOpen(false);
     setSalesOpen(false);
     setPage("Resumen");
   };
   const openMenu = () => {
     setNotice("");
     const menuUrl = new URL(window.location.href);
-    menuUrl.hash = "menu";
+    const active = (sessionMember ? queryClient.getQueryData<CatalogWorkspace[]>(workspaceKey(sessionMember.id)) : [])?.filter(item => item.status === "active") ?? [];
+    const workspace = active.length === 1 ? active[0] : active.find(item => item.id === localStorage.getItem(`mistro.pos.workspace.${sessionMember?.id}`));
+    menuUrl.hash = workspace ? `menu/${workspace.id}` : "menu";
     window.open(menuUrl.toString(), "_blank", "noopener,noreferrer");
   };
   const toast = (s: string) => {
@@ -208,14 +184,6 @@ export function App() {
     } catch { toast("No se pudo conectar. Los borradores permanecen en este dispositivo."); }
     finally { setReconnecting(false); }
   };
-  const savePreferences = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    window.setTimeout(() => {
-      setSaving(false);
-      toast("Preferencias actualizadas en esta vista de demostración.");
-    }, 650);
-  };
   const sellableProducts = productsWithStock(products, stock);
   const visiblePage = offlineMode ? "Punto de venta" : isSuperadmin(sessionMember) ? "Superadmin" : page;
   return (
@@ -228,15 +196,7 @@ export function App() {
         }}
       >
         {publicView ? (
-          <PublicMenu
-            products={sellableProducts}
-            categories={categoryList}
-            onBack={() => {
-              setPublicView(false);
-              location.hash = "";
-            }}
-            onSelect={setSelected}
-          />
+          <PublicMenuPage workspace={publicWorkspace} onSelect={setSelected} onBack={() => { setPublicView(false); location.hash = ""; }}/>
         ) : sessionLoading ? (
           <main className="grid min-h-dvh place-items-center" role="status">Cargando sesión…</main>
         ) : location.pathname === "/superadmin" && !isSuperadmin(sessionMember) ? (
@@ -253,7 +213,7 @@ export function App() {
             exit="exit"
           >
             <div className="app-shell">
-            <WorkspaceSidebar side={side} profileOpen={profileOpen} setProfileOpen={setProfileOpen} sessionMember={sessionMember} offlineMode={offlineMode} page={visiblePage} go={go} logout={logout} darkMode={darkMode} setDarkMode={setDarkMode} toast={toast} />
+            <WorkspaceSidebar onSectionIntent={preloadSection} side={side} profileOpen={profileOpen} setProfileOpen={setProfileOpen} sessionMember={sessionMember} offlineMode={offlineMode} page={visiblePage} go={go} openSettings={() => { setSide(false); setProfileOpen(false); setSettingsOpen(true); }} logout={logout} darkMode={darkMode} setDarkMode={setDarkMode} toast={toast} />
             <AnimatePresence>
               {side && (
                 <motion.div
@@ -285,6 +245,7 @@ export function App() {
                     animate="animate"
                     exit="exit"
                   >
+                    <Suspense fallback={<p role="status" className="px-4 py-6 text-xs text-[var(--muted)]">Cargando sección…</p>}>
                     {visiblePage !== "Punto de venta" && <div className="page-heading">
                       <div>
                         {!["Resumen", "Productos", "Stock", "Fichaje", "Menú digital", "Reportes", "Equipo", "Superadmin"].includes(visiblePage) && <span className="eyebrow">CARMELA · TU OPERACIÓN</span>}
@@ -339,7 +300,7 @@ export function App() {
                       </div>
                     </div>}
                     {visiblePage === "Resumen" ? (
-                      <OverviewPage period={period} products={products} cashExpenseTotal={cashExpenseTotal} cashPaidExpenses={cashPaidExpenses} go={go} openCash={() => { setCashMode("movements"); setCashOpen(true); }} />
+                      <OverviewPage userId={sessionMember.id} period={period} go={go} openCash={() => { setCashMode("movements"); setCashOpen(true); }} />
                     ) : visiblePage === "Punto de venta" ? (
                       <ConnectedTablePOS
                         userId={sessionMember!.id}
@@ -354,7 +315,7 @@ export function App() {
                     ) : visiblePage === "Stock" ? (
                       <StockWorkspace userId={sessionMember!.id} products={products} stock={stock} onStockChange={setStock} onToast={toast} />
                     ) : visiblePage === "Menú digital" ? (
-                      <MenuAdminPage products={products} categories={categoryList} openMenu={openMenu} />
+                      <MenuAdminPage userId={sessionMember.id} />
                     ) : visiblePage === "Reportes" ? (
                       <SalesReports products={products} userId={sessionMember!.id} />
                     ) : visiblePage === "Equipo" ? (
@@ -363,9 +324,8 @@ export function App() {
                       <SuperadminPage currentUser={sessionMember} />
                     ) : visiblePage === "Fichaje" ? (
                       <ServerAttendanceManager key={sessionMember!.id} userId={sessionMember!.id} />
-                    ) : (
-                      <SettingsPage userId={sessionMember.id} saving={saving} onSubmit={savePreferences} />
-                    )}
+                    ) : null}
+                    </Suspense>
                   </motion.div>
                 </AnimatePresence>
               </main>
@@ -382,7 +342,19 @@ export function App() {
         )}
       </AnimatePresence>
       <PaidTablesDialog userId={sessionMember?.id ?? ""} open={salesOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setSalesOpen(false)} />
-      {cashLegacy ? <CashRegister mode={cashMode} open={cashOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => { setCashOpen(false); setCashLegacy(false); }} onToast={toast} expenses={cashExpenses} setExpenses={setCashExpenses} /> : <ConnectedCashRegister userId={sessionMember?.id ?? ""} open={cashOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setCashOpen(false)} onLocal={() => setCashLegacy(true)} />}
+      <ConnectedCashRegister key={sessionMember?.id ?? ""} mode={cashMode} userId={sessionMember?.id ?? ""} open={cashOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setCashOpen(false)} />
+      <Dialog.Root open={settingsOpen && !publicView && !!sessionMember && !offlineMode && !isSuperadmin(sessionMember)} onOpenChange={setSettingsOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm" />
+          <Dialog.Content data-settings-dialog="" className="fixed left-1/2 top-1/2 z-[121] flex max-h-[calc(100dvh-24px)] w-[min(680px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl outline-none">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-5 sm:px-7">
+              <div><Dialog.Title className="text-lg font-semibold">Configuración</Dialog.Title><Dialog.Description className="mt-1 text-xs text-[var(--muted)]">Opciones de la cafetería y de esta terminal.</Dialog.Description></div>
+              <Dialog.Close aria-label="Cerrar configuración" className="grid size-9 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--bg)] focus-visible:outline-2 focus-visible:outline-[var(--brand)]"><X size={18}/></Dialog.Close>
+            </div>
+            <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-7"><Suspense fallback={<p role="status" className="text-xs text-[var(--muted)]">Cargando configuración…</p>}>{sessionMember && <SettingsPage userId={sessionMember.id}/>}</Suspense></div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       <AnimatePresence>
         {notice && (
           <motion.div

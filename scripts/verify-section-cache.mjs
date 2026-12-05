@@ -3,6 +3,8 @@ import { chromium } from '@playwright/test';
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
+  const loadedScripts = [];
+  page.on('request', request => { if (request.resourceType() === 'script') loadedScripts.push(request.url()); });
   const user = { id: 'test-user', name: 'Usuario', email: 'test@example.com', role: 'user' };
   let signedIn = false, failTeam = false;
   const counts = new Map(), gates = new Map();
@@ -23,12 +25,18 @@ try {
   await page.route('**/api/workspaces/cafe/catalog/products**', r => r.fulfill({ json: { items: [product], nextOffset: null } }));
   await page.route('**/api/workspaces/cafe/inventory/products?**', r => gated(r, 'stock', { items: [{ productId: 'product', legacyId: 1, stock: null }], nextOffset: null }));
   await page.route('**/api/workspaces/cafe/inventory/ingredients', r => gated(r, 'ingredients', [{ id: 'ingredient', name: 'Leche prueba', unit: 'l', quantity: '2', minimum: '1', version: 1 }]));
+  await page.route('**/api/workspaces/cafe/inventory/suppliers', r => r.fulfill({ json: [] }));
   await page.route('**/api/workspaces/cafe/inventory/recipes', r => r.fulfill({ json: [] }));
   await page.addInitScript(() => { const now = Date.now; window.__cacheOffset = 0; Date.now = () => now() + window.__cacheOffset; });
   const expire = () => page.evaluate(() => { window.__cacheOffset += 31_000; });
   await page.goto('http://127.0.0.1:5187');
   await page.getByLabel('Correo electrónico').fill(user.email); await page.getByLabel('Contraseña', { exact: true }).fill('test-password-1234'); await page.getByRole('button', { name: 'Ingresar al panel' }).click();
-  const navigate = async name => { await page.getByRole('button', { name, exact: true }).click(); };
+  assert.equal(loadedScripts.some(url => /SalesReports-[^/]+\.js/.test(url)), false, 'Los gráficos de reportes no se descargan al entrar al dashboard.');
+  await page.locator('.sidebar').evaluate(node => { node.dataset.navigationIdentity = 'original'; });
+  const navigate = async name => {
+    await page.getByRole('button', { name, exact: true }).click();
+    assert.equal(await page.locator('.sidebar').getAttribute('data-navigation-identity'), 'original', 'La navegación conserva el menú del dashboard.');
+  };
   const back = async () => { await navigate('Resumen'); await page.getByText('Ventas del día', { exact: true }).waitFor(); };
   await navigate('Equipo'); await page.getByText('Ana Prueba', { exact: true }).first().waitFor(); await back();
   await navigate('Equipo'); await page.getByText('Ana Prueba', { exact: true }).first().waitFor();

@@ -1,3 +1,4 @@
+import { supplierRoutes, SupplierConflict, parseSupplierIds, linkSuppliers } from "./suppliers.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { centralDb, type Prisma } from "@mistro/db/central";
 import { SharedWorkspaceAccessError, withSharedWorkspace } from "../db/sharedWorkspace.js";
@@ -23,6 +24,7 @@ export function createSharedInventoryRoutes(deps: Dependencies) {
       res.set("Cache-Control", "no-store"); return next();
     } catch (error) { return next(error); }
   });
+  routes.use(supplierRoutes);
   routes.get("/products", async (req, res, next) => {
     const offset = req.query.offset ?? "0";
     if (typeof offset !== "string" || !/^\d{1,7}$/.test(offset)) return res.status(400).json({ error: "Paginación inválida." });
@@ -58,9 +60,9 @@ export function createSharedInventoryRoutes(deps: Dependencies) {
       const workspaceId = res.locals.workspace as string;
       const ingredients = await withSharedWorkspace(centralDb, res.locals.actor as string, workspaceId, ["owner", "manager", "staff"], async (tx) => {
         if (!await tx.sharedInventoryImport.findUnique({ where: { workspaceId } })) throw new InventoryNotReady("El inventario todavía no fue migrado.");
-        return tx.sharedInventoryIngredient.findMany({ where: { workspaceId }, orderBy: { name: "asc" } });
+        return tx.sharedInventoryIngredient.findMany({ where: { workspaceId }, include: { suppliers: { select: { supplierId: true } } }, orderBy: { name: "asc" } });
       });
-      return res.json(ingredients.map(({ workspaceId: _id, ...ingredient }) => ingredient));
+      return res.json(ingredients.map(({ workspaceId: _id, suppliers, ...ingredient }) => ({ ...ingredient, supplierIds: suppliers.map(link => link.supplierId) })));
     } catch (error) { return next(error); }
   });
   routes.get("/recipes", async (_req, res, next) => {
@@ -89,12 +91,14 @@ export function createSharedInventoryRoutes(deps: Dependencies) {
     });
   };
   routes.post("/ingredients", async (req, res, next) => {
-    const input = parseIngredient(req.body); if (!input) return res.status(400).json({ error: "Insumo inválido." });
-    try { const { workspaceId: _id, ...ingredient } = await write(res, (tx, workspaceId) => tx.sharedInventoryIngredient.create({ data: { ...input, workspaceId } })); return res.status(201).json(ingredient); } catch (error) { return next(error); }
+    const supplierIds = parseSupplierIds(req.body?.supplierIds ?? []);
+    const input = parseIngredient(req.body); if (!input || !supplierIds) return res.status(400).json({ error: "Insumo inválido." });
+    try { const { workspaceId: _id, ...ingredient } = await write(res, async (tx, workspaceId) => { const ingredient = await tx.sharedInventoryIngredient.create({ data: { ...input, workspaceId } }); await linkSuppliers(tx, workspaceId, ingredient.id, supplierIds!); return ingredient; }); return res.status(201).json(ingredient); } catch (error) { return next(error); }
   });
   routes.put("/ingredients/:id", async (req, res, next) => {
+    const supplierIds = req.body?.supplierIds === undefined ? undefined : parseSupplierIds(req.body.supplierIds);
     const input = parseIngredient(req.body);
-    if (!validId(req.params.id) || !input || !validVersion(req.body?.version)) return res.status(400).json({ error: "Insumo inválido." });
+    if (supplierIds === null || !validId(req.params.id) || !input || !validVersion(req.body?.version)) return res.status(400).json({ error: "Insumo inválido." });
     try {
       const result = await write(res, async (tx, workspaceId) => {
         const rows = await tx.$queryRaw<Array<{ unit: string; version: number }>>`SELECT unit, version FROM shared_inventory_ingredients WHERE workspace_id = ${workspaceId} AND id = ${req.params.id}::uuid FOR UPDATE`;
@@ -102,6 +106,7 @@ export function createSharedInventoryRoutes(deps: Dependencies) {
         if (rows[0].version !== req.body.version) return "conflict";
         if (rows[0].unit !== input.unit && await tx.sharedInventoryRecipeLine.count({ where: { workspaceId, ingredientId: req.params.id } })) return "used";
         await tx.sharedInventoryIngredient.update({ where: { workspaceId_id: { workspaceId, id: req.params.id } }, data: { ...input, version: { increment: 1 } } });
+        if (supplierIds) await linkSuppliers(tx, workspaceId, req.params.id as string, supplierIds);
         return "ok";
       });
       if (result === "missing") return res.sendStatus(404);
@@ -162,6 +167,7 @@ export function createSharedInventoryRoutes(deps: Dependencies) {
   });
   routes.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (error instanceof SharedWorkspaceAccessError) return res.sendStatus(404);
+    if (error instanceof SupplierConflict) return res.status(409).json({ error: error.message });
     if (error instanceof InventoryNotReady) return res.status(409).json({ error: error.message });
     if (error instanceof StockConflict) return error.reason === "missing" ? res.status(404).json({ error: "Producto no encontrado." }) : res.status(409).json({ error: error.reason === "version" ? "El stock cambió; actualizá antes de continuar." : error.reason === "negative" ? "La cantidad resultante no es válida." : "La operación ya se utilizó con otros datos." });
     if (error && typeof error === "object" && "code" in error && ["P2002", "P2003", "P2034"].includes(String(error.code))) return res.status(409).json({ error: "El stock cambió. Actualizá antes de continuar." });

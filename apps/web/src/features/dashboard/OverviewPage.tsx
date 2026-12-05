@@ -1,221 +1,52 @@
-import { motion } from "motion/react";
-import { ArrowRight, ArrowUpRight, ChartNoAxesCombined, Coffee, ShoppingBag, Utensils, Wallet } from "lucide-react";
+import { catalogClient } from "../catalog/catalogClient";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, ChartNoAxesCombined, ShoppingBag, UsersRound, Wallet } from "lucide-react";
 import { Metric } from "../../components/shared/Operations";
-import { money, type Product } from "../../data";
-import { CASH_BASE_EXPECTED, CASH_SALES } from "../../stores/cash";
-import { transitions } from "../../motion";
+import { money } from "../../data";
+import { CACHE_FRESH_MS } from "../cache/workspaceCache";
 
-type Props = {
-  period: string;
-  products: Product[];
-  cashExpenseTotal: number;
-  cashPaidExpenses: number;
-  go: (page: string) => void;
-  openCash: () => void;
+async function read<T>(path: string): Promise<T> {
+  const response = await fetch(path, { credentials: "same-origin", cache: "no-store" });
+  if (!response.ok) throw new Error("No se pudo cargar el resumen de la cafetería.");
+  return response.json() as Promise<T>;
+}
+const amount = (value: string) => {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) throw new Error("El importe supera el máximo permitido en esta pantalla.");
+  return number;
 };
-
-export function OverviewPage({
-  period,
-  products,
-  cashExpenseTotal,
-  cashPaidExpenses,
-  go,
-  openCash,
-}: Props) {
-  return (
-    <>
-      <div className="mb-6 grid grid-cols-4 gap-[15px] max-[1000px]:gap-2.5 max-[760px]:grid-cols-2 max-[760px]:gap-3">
-        <Metric
-          icon={<Wallet size={19} />}
-          label="Ventas del día"
-          value={money(period === "Hoy" ? 284500 : 253800)}
-          detail="12,1%"
-          sub="vs. ayer"
-        />
-        <Metric
-          icon={<ShoppingBag size={19} />}
-          label="Ventas registradas"
-          value={period === "Hoy" ? "48" : "43"}
-          detail="5 más"
-          sub="vs. ayer"
-        />
-        <Metric
-          icon={<Utensils size={19} />}
-          label="Mesas activas"
-          value="64"
-          sub="8 ocupadas · 56 disponibles"
-        />
-        <Metric
-          icon={<ChartNoAxesCombined size={19} />}
-          label="Ticket promedio"
-          value={money(period === "Hoy" ? 5927 : 5902)}
-          detail="4,8%"
-          sub="vs. ayer"
-        />
-      </div>
-      <div className="grid grid-cols-[minmax(0,1.75fr)_minmax(280px,1fr)] gap-5 max-[1200px]:grid-cols-[minmax(0,1.6fr)_minmax(260px,1fr)] max-[1200px]:gap-4 max-[1000px]:grid-cols-1">
-        <section className="panel sales-panel">
-          <div className="panel-heading">
-            <div>
-              <h2>Ventas por hora</h2>
-              <p>Distribución de las ventas durante el día.</p>
-            </div>
-            <span className="flex items-center gap-[7px] text-[10px] text-[var(--muted)]">
-              <i className="h-[7px] w-[7px] rounded-[3px] bg-[var(--brand)]" /> {period}
-            </span>
-          </div>
-          <div className="mt-7 flex h-[202px] gap-4 min-[1600px]:h-[250px] max-[1200px]:gap-2 max-[1000px]:h-[220px] max-[760px]:h-[210px] min-[761px]:max-h-[800px]:mt-[23px] min-[761px]:max-h-[800px]:h-[170px]">
-            <div className="flex w-[45px] shrink-0 flex-col justify-between pb-[26px] text-[9px] text-[var(--muted)]">
-              <span>$ 80 mil</span>
-              <span>$ 60 mil</span>
-              <span>$ 40 mil</span>
-              <span>$ 20 mil</span>
-              <span>$ 0</span>
-            </div>
-            <div className="relative min-w-0 flex-1">
-              <div className="absolute inset-x-0 top-0 bottom-[26px] flex flex-col justify-between [&_i]:w-full [&_i]:border-t [&_i]:border-dashed [&_i]:border-[var(--border)]">
-                <i />
-                <i />
-                <i />
-                <i />
-                <i />
-              </div>
-              <div className="flex h-full items-end justify-around gap-2 px-1 pb-[26px]">
-                {[
-                  24, 44, 66, 51, 84, 62, 38, 20, 8, 4, 2, 2,
-                ].map((h, i) => (
-                  <div className="relative flex h-full flex-1 items-end justify-center" key={i}>
-                    <motion.div
-                      className={`group relative min-h-[3px] w-full max-w-[27px] rounded-t-[5px] rounded-b-[2px] ${i === 4 ? "bg-[var(--brand)]" : "bg-[#c7cbb8] in-data-[theme=dark]:bg-[#6b7f67]"}`}
-                      initial={{ height: 0 }}
-                      animate={{
-                        height: `${period === "Hoy" ? h : h * 0.85}%`,
-                      }}
-                      transition={{
-                        ...transitions.base,
-                        delay: i * 0.018,
-                      }}
-                    >
-                      <span className={`absolute bottom-[calc(100%+7px)] left-1/2 z-[2] -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-[var(--brand)] p-[5px] text-[9px] text-white ${i === 4 ? "block" : "hidden group-hover:block"}`}>{money(h * 900)}</span>
-                    </motion.div>
-                    <small className={`absolute -bottom-6 whitespace-nowrap text-[8px] text-[var(--muted)] max-[1200px]:text-[7px] max-[1000px]:text-[9px] ${i % 2 ? "max-[600px]:hidden" : ""}`}>{8 + i}:00</small>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="mt-[21px] flex items-center justify-between gap-2 border-t border-[var(--border)] pt-[15px] text-[9px] text-[var(--muted)] max-[1200px]:text-[8px]">
-            <span>
-              <span className="spark" aria-hidden="true">↗</span> Hora con más ventas: <strong className="font-medium text-[var(--text)]">12:00</strong>
-            </span>
-            <button
-              className="text-btn whitespace-nowrap"
-              onClick={() => go("Reportes")}
-            >
-              Ver reporte <ArrowUpRight size={15} />
-            </button>
-          </div>
-        </section>
-        <section className="panel flex min-w-0 flex-col">
-          <div className="panel-heading !mb-5 !items-start">
-            <div>
-              <h2>Caja del turno</h2>
-              <p>Datos de demostración guardados en este navegador.</p>
-            </div>
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#edf7ef] px-[9px] py-1.5 text-[10px] font-semibold text-[#347a4c] in-data-[theme=dark]:bg-[#1d3024] in-data-[theme=dark]:text-[#9bd6aa]"><i className="h-1.5 w-1.5 rounded-full bg-[#49a86b]" aria-hidden="true" /> Demostración</span>
-          </div>
-          <div className="flex items-start justify-between gap-3.5 rounded-xl bg-[color-mix(in_srgb,var(--text)_3%,var(--surface))] p-[18px]">
-            <div className="min-w-0">
-              <span className="block text-[11px] text-[var(--muted)]">Efectivo esperado en caja</span>
-              <strong className="mt-2.5 block text-[32px] leading-[1.1] font-semibold tracking-[-1.1px] text-[var(--text)] tabular-nums max-[760px]:text-[28px]">{money(CASH_BASE_EXPECTED - cashPaidExpenses)}</strong>
-              <p className="mt-2.5 !text-[10px] !leading-[1.5] !text-[var(--muted)]">Fondo inicial + entradas − salidas en efectivo.</p>
-            </div>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[var(--brand-soft)] text-[var(--brand-deep)]" aria-hidden="true"><Wallet size={20} /></span>
-          </div>
-          <dl className="my-5 grid grid-cols-2 gap-4 max-[760px]:mt-[18px] max-[760px]:mb-5">
-            <div className="min-w-0">
-              <dt className="text-[10px] text-[var(--muted)]">Ventas en efectivo</dt>
-              <dd className="mt-[7px] !ml-0 text-[17px] font-semibold text-[var(--text)] tabular-nums">{money(CASH_SALES)}</dd>
-            </div>
-            <div className="min-w-0 border-l border-[var(--border)] pl-4">
-              <dt className="text-[10px] text-[var(--muted)]">Gastos registrados</dt>
-              <dd className="mt-[7px] !ml-0 text-[17px] font-semibold text-[var(--text)] tabular-nums">{money(cashExpenseTotal)}</dd>
-            </div>
-          </dl>
-          <button
-            className="button mt-auto !flex w-full justify-between !px-3.5 !py-3 !text-[var(--brand-deep)]"
-            onClick={openCash}
-          >
-            Gestionar caja <ArrowRight size={16} />
-          </button>
-        </section>
-        <section className="panel !pb-2.5">
-          <div className="panel-heading">
-            <div>
-              <h2>Mesas en curso</h2>
-              <p>Las cuentas abiertas del salón.</p>
-            </div>
-            <button
-              className="text-btn"
-              onClick={() => go("Punto de venta")}
-            >
-              Gestionar <ArrowUpRight size={15} />
-            </button>
-          </div>
-          <div className="grid gap-1.5">
-            {[
-              ["Mesa 04", "3 personas", 8000],
-              ["Mesa 02", "2 personas", 15500],
-              ["Mesa 08", "4 personas", 11200],
-            ].map((row) => (
-              <button
-                key={row[0]}
-                className="grid grid-cols-[1fr_auto_auto] items-center gap-3.5 border-0 border-b border-[var(--border)] bg-transparent px-1 py-3 text-left text-[var(--text)] in-data-[theme=dark]:border-[#302c2e]"
-                onClick={() => go("Punto de venta")}
-              >
-                <span>
-                  <strong className="block">{row[0]}</strong>
-                  <small className="mt-[3px] block text-[10px] text-[var(--muted)]">{row[1]}</small>
-                </span>
-                <b className="text-xs">{money(Number(row[2]))}</b>
-                <ArrowRight size={15} />
-              </button>
-            ))}
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-heading !mb-3.5">
-            <div>
-              <h2>Productos vendidos</h2>
-              <p>Unidades e importe por producto.</p>
-            </div>
-            <span className="round-icon">
-              <Coffee size={19} />
-            </span>
-          </div>
-          {products.slice(0, 3).map((p, i) => (
-            <div className="flex items-center gap-[11px] border-b border-[var(--border)] py-[13px] min-[1600px]:py-[19px] max-[1200px]:gap-2 max-[1000px]:py-3 in-data-[theme=dark]:border-[#302c2e]" key={p.id}>
-              <img className="h-[43px] w-[42px] rounded-[10px] object-cover min-[1600px]:h-[54px] min-[1600px]:w-[54px]" src={p.image} alt={p.name} />
-              <div>
-                <strong className="block text-[10px] font-semibold max-[1200px]:text-[9px] max-[1000px]:text-xs">{p.name}</strong>
-                <span className="mt-1.5 block text-[9px] text-[var(--muted)]">
-                  {[24, 18, 12][i]} unidades vendidas
-                </span>
-              </div>
-              <b className="ml-auto whitespace-nowrap text-[10px] font-medium max-[1200px]:text-[9px] max-[1000px]:text-xs">{money([91200, 57600, 102000][i])}</b>
-            </div>
-          ))}
-          <button
-            className="text-btn !mt-5"
-            onClick={() => go("Productos")}
-          >
-            Ver productos <ArrowRight size={15} />
-          </button>
-        </section>
-      </div>
-      <div className="mt-6 text-right text-[9px] text-[var(--muted)] max-[760px]:text-[8px]">
-        Los datos de esta vista son de demostración.
-      </div>
-    </>
-  );
+export function OverviewPage({ userId, period, go, openCash }: { userId: string; period: string; go: (page: string) => void; openCash: () => void }) {
+  const workspaces = useQuery({ queryKey: ["workspaces", userId], staleTime: CACHE_FRESH_MS, queryFn: () => catalogClient.workspaces() });
+  const active = workspaces.data?.filter(item => item.status === "active") ?? [];
+  const workspace = active.length === 1 ? active[0] : active.find(item => item.id === localStorage.getItem(`mistro.pos.workspace.${userId}`));
+  const from = new Date(); from.setHours(0, 0, 0, 0);
+  if (period === "Ayer") from.setDate(from.getDate() - 1);
+  const to = new Date(from); to.setDate(to.getDate() + 1);
+  const overview = useQuery({ queryKey: ["overview", userId, workspace?.id, from.toISOString()], enabled: Boolean(workspace), staleTime: CACHE_FRESH_MS, queryFn: async () => {
+    const base = `/api/workspaces/${encodeURIComponent(workspace!.id)}`;
+    const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+    const [summary, cash] = await Promise.all([
+      read<{ total: string; count: string; covers: string }>(`${base}/pos/sales/summary?${query}`),
+      read<{ expectedAmount: string; cashSales: string } | null>(`${base}/cash/current`),
+    ]);
+    return { total: amount(summary.total), count: amount(summary.count), covers: amount(summary.covers), cash: cash && { expected: amount(cash.expectedAmount), sales: amount(cash.cashSales) } };
+  } });
+  const error = workspaces.error || overview.error;
+  if (error) return <div role="alert" className="grid gap-3 text-xs"><h2>Ventas del día</h2><p>{error.message}</p><button className="button w-fit" onClick={() => { void workspaces.refetch(); void overview.refetch(); }}>Reintentar</button></div>;
+  if (workspaces.isPending || (workspace && overview.isPending)) return <p role="status" className="text-xs text-[var(--muted)]">Cargando resumen…</p>;
+  if (!workspace || !overview.data) return <p className="text-xs text-[var(--muted)]">Seleccioná una cafetería activa en el punto de venta para ver su resumen.</p>;
+  const data = overview.data;
+  return <div className="grid gap-5">
+    <div className="grid grid-cols-4 gap-4 max-[1000px]:grid-cols-2">
+      <Metric icon={<Wallet size={19}/>} label="Ventas del día" value={money(data.total)} sub={period}/>
+      <Metric icon={<ShoppingBag size={19}/>} label="Ventas registradas" value={data.count} sub="Cuentas cobradas"/>
+      <Metric icon={<UsersRound size={19}/>} label="Cubiertos" value={data.covers} sub="En cuentas cobradas"/>
+      <Metric icon={<ChartNoAxesCombined size={19}/>} label="Ticket promedio" value={money(data.count ? Math.round(data.total / data.count) : 0)} sub={period}/>
+    </div>
+    <div className="grid grid-cols-2 gap-5 max-[760px]:grid-cols-1">
+      <section className="panel grid content-start gap-4"><h2>Caja del turno</h2><p className="text-xs text-[var(--muted)]">{data.cash ? "Efectivo esperado en caja" : "No hay una caja abierta."}</p>{data.cash && <><strong className="text-3xl tabular-nums">{money(data.cash.expected)}</strong><p className="text-xs text-[var(--muted)]">Ventas en efectivo: {money(data.cash.sales)}</p></>}<button className="button w-fit" onClick={openCash}>Gestionar caja <ArrowRight size={16}/></button></section>
+      <section className="panel grid content-start gap-4"><h2>Mesas</h2><p className="text-xs text-[var(--muted)]">Consultá las cuentas abiertas y la distribución actual desde el punto de venta.</p><button className="button w-fit" onClick={() => go("Punto de venta")}>Gestionar mesas <ArrowRight size={16}/></button></section>
+    </div>
+    <button className="button w-fit" onClick={() => go("Reportes")}>Consultar reporte de ventas <ArrowRight size={16}/></button>
+  </div>;
 }

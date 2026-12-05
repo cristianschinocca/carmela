@@ -88,6 +88,9 @@ model Workspace {
   sharedProducts SharedCatalogProduct[]
   sharedCatalogImport SharedCatalogImport?
   sharedInventoryImport SharedInventoryImport?
+  businessSettings SharedBusinessSettings?
+  sharedSuppliers SharedSupplier[]
+  sharedIngredientSuppliers SharedIngredientSupplier[]
   sharedIngredients SharedInventoryIngredient[]
   sharedRecipes SharedInventoryRecipe[]
   sharedRecipeLines SharedInventoryRecipeLine[]
@@ -200,6 +203,7 @@ model SharedInventoryIngredient {
   minimum Decimal @default(0) @db.Decimal(18, 6)
   version Int @default(0)
   lines SharedInventoryRecipeLine[]
+  suppliers SharedIngredientSupplier[]
   saleMovements SharedIngredientSaleMovement[]
   @@unique([workspaceId, id])
   @@unique([workspaceId, name])
@@ -560,4 +564,42 @@ model SharedOperationsImport {
   sourceHash String @map("source_hash") @db.Char(64)
   importedAt DateTime @default(now()) @map("imported_at") @db.Timestamptz(6)
   @@map("shared_operations_imports")
+}
+
+model SharedSupplier {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  name String @db.VarChar(80)
+  contact String @default("") @db.VarChar(80)
+  phone String @default("") @db.VarChar(40)
+  email String @default("") @db.VarChar(120)
+  notes String @default("") @db.VarChar(160)
+  version Int @default(0)
+  ingredients SharedIngredientSupplier[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, name])
+  @@map("shared_suppliers")
+}
+model SharedIngredientSupplier {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ingredientId String @map("ingredient_id") @db.Uuid
+  ingredient SharedInventoryIngredient @relation(fields: [workspaceId, ingredientId], references: [workspaceId, id], onDelete: Cascade, onUpdate: NoAction)
+  supplierId String @map("supplier_id") @db.Uuid
+  supplier SharedSupplier @relation(fields: [workspaceId, supplierId], references: [workspaceId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([workspaceId, ingredientId, supplierId])
+  @@index([workspaceId, supplierId])
+  @@map("shared_ingredient_suppliers")
+}
+
+model SharedBusinessSettings {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  name String @db.VarChar(120)
+  address String @default("") @db.VarChar(240)
+  hours String @default("") @db.VarChar(500)
+  instagram String @default("") @db.VarChar(30)
+  version Int @default(1)
+  @@map("shared_business_settings")
 }

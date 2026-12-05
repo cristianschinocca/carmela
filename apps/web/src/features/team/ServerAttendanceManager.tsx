@@ -19,7 +19,6 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
 }
 export function ServerAttendanceManager({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
-  const [source, setSource] = useState<"server" | "local">("server");
   const [workspaces, setWorkspaces] = useState<CatalogWorkspace[]>(() => { const cached = cachedSingleWorkspace(queryClient, userId); return cached ? [cached] : []; });
   const [workspace, setWorkspace] = useState(() => cachedSingleWorkspace(queryClient, userId)?.id ?? "");
   const [people, setPeople] = useState<Person[] | null>(() => { const id = cachedSingleWorkspace(queryClient, userId)?.id; return id && !sessionStorage.getItem(`mistro.attendance.pending.${userId}.${id}`) ? queryClient.getQueryData<Person[]>(["attendance", userId, id]) ?? null : null; });
@@ -47,7 +46,7 @@ export function ServerAttendanceManager({ userId }: { userId: string }) {
     setPeople(rows);
   }, [workspace, userId, queryClient]);
   useEffect(() => {
-    if (!workspace || source !== "server") return;
+    if (!workspace) return;
     let active = true;
     const cacheKey = ["attendance", userId, workspace] as const;
     setPeople(sessionStorage.getItem(key) ? null : queryClient.getQueryData<Person[]>(cacheKey) ?? null); setError(""); setNotice(""); setChecking(true);
@@ -66,7 +65,7 @@ export function ServerAttendanceManager({ userId }: { userId: string }) {
       finally { if (active) setChecking(false); }
     })();
     return () => { active = false; };
-  }, [workspace, source, key, revision, userId, queryClient]);
+  }, [workspace, key, revision, userId, queryClient]);
   const clock = async (pin: string) => {
     if (checking || sessionStorage.getItem(key)) throw new Error("Primero verificá el intento anterior.");
     const id = crypto.randomUUID();
@@ -91,13 +90,10 @@ export function ServerAttendanceManager({ userId }: { userId: string }) {
   };
   const members: TeamMember[] = (people ?? []).map((person) => ({ id: person.legacyId, name: person.name, role: person.role, active: true, pin: "", clockedIn: person.clockedIn, lastClock: person.clockedInAt ? formatTime(person.clockedInAt) : undefined }));
   return <div className="grid gap-4">
-    <div className="flex flex-wrap items-center gap-2 text-sm"><span>Origen:</span><button type="button" className="button" aria-pressed={source === "server"} onClick={() => setSource("server")}>Cafetería</button><button type="button" className="button" aria-pressed={source === "local"} onClick={() => setSource("local")}>Datos locales</button></div>
-    {source === "local" ? <><p className="text-sm text-[var(--muted)]">Fichaje guardado en este navegador, separado del equipo de la cafetería.</p><AttendanceManager /></> : <>
       {workspaces.length > 1 && <label>Cafetería <select aria-label="Cafetería" value={workspace} onChange={(event) => { setPeople(null); setWorkspace(event.target.value); }}><option value="">Seleccionar cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       {checking && !people && <p role="status">Cargando fichaje…</p>}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error} <button type="button" className="button" onClick={() => setRevision((value) => value + 1)}>Verificar</button></p>}
       {people && <AttendanceManager remote={{ members, clock, disabled: checking }} />}
-    </>}
   </div>;
 }

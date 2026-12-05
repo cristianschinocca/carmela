@@ -15,6 +15,7 @@ import { inventoryRoutes } from "./inventory/routes.js";
 import { workspaceStorageSelector } from "./db/workspaceStorage.js";
 import { createSharedWorkspaceRoutes } from "./db/sharedWorkspaceRoutes.js";
 import { isTrustedAdminOrigin } from "./admin/origin.js";
+import { publicMenuRoutes } from "./settings/publicMenu.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -22,6 +23,7 @@ app.get("/api/health", (_request, response) => response.json({ ok: true }));
 app.all("/api/auth/*splat", toNodeHandler(auth));
 app.use(express.json({ limit: "100kb" }));
 app.use("/api/admin", adminAccounts);
+app.use("/api/public/menu", publicMenuRoutes());
 const sharedDeps = { getSession: (cookie: string | undefined) => auth.api.getSession({ headers: new Headers({ cookie: cookie ?? "" }) }), allowedOrigin: (origin: string | undefined) => isTrustedAdminOrigin(origin, config.frontendOrigin, process.env.NODE_ENV === "development") };
 const sharedRoutes = createSharedWorkspaceRoutes(sharedDeps);
 app.use("/api/workspaces/:workspaceId", workspaceStorageSelector(sharedDeps));

@@ -14,10 +14,10 @@ const nav = [
   ["Menú digital", QrCode],
   ["Reportes", ChartNoAxesCombined],
   ["Equipo", UsersRound],
-  ["Configuración", Settings],
 ] as const;
 
 type Props = {
+  onSectionIntent: (page: string) => void;
   side: boolean;
   profileOpen: boolean;
   setProfileOpen: Dispatch<SetStateAction<boolean>>;
@@ -25,13 +25,14 @@ type Props = {
   offlineMode: boolean;
   page: string;
   go: (page: string) => void;
+  openSettings: () => void;
   logout: () => void;
   darkMode: boolean;
   setDarkMode: Dispatch<SetStateAction<boolean>>;
   toast: (message: string) => void;
 };
 
-export function WorkspaceSidebar({ side, profileOpen, setProfileOpen, sessionMember, offlineMode, page, go, logout, darkMode, setDarkMode, toast }: Props) {
+export function WorkspaceSidebar({ onSectionIntent, side, profileOpen, setProfileOpen, sessionMember, offlineMode, page, go, openSettings, logout, darkMode, setDarkMode, toast }: Props) {
   return (
     <motion.aside className={side ? "sidebar visible" : "sidebar"}>
       <DropdownMenu modal={false} open={profileOpen} onOpenChange={setProfileOpen}>
@@ -43,7 +44,7 @@ export function WorkspaceSidebar({ side, profileOpen, setProfileOpen, sessionMem
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={6} className="!z-[100] w-[var(--radix-dropdown-menu-trigger-width)] !rounded-xl !border-[var(--border)] !bg-[var(--surface)] !p-1.5 !text-[var(--text)] shadow-lg">
-          {!offlineMode && !isSuperadmin(sessionMember) && <DropdownMenuItem className="!min-h-10 !cursor-pointer !rounded-lg !px-3 !text-xs focus:!bg-[var(--brand-soft)] focus:!text-[var(--text)]" onSelect={() => go("Configuración")}><Settings size={15} />Configuración</DropdownMenuItem>}
+          {!offlineMode && !isSuperadmin(sessionMember) && <DropdownMenuItem className="!min-h-10 !cursor-pointer !rounded-lg !px-3 !text-xs focus:!bg-[var(--brand-soft)] focus:!text-[var(--text)]" onSelect={openSettings}><Settings size={15} />Configuración</DropdownMenuItem>}
           <DropdownMenuItem className={`!min-h-10 !cursor-pointer !rounded-lg !px-3 !text-xs ${isSuperadmin(sessionMember) ? "!text-[var(--text)] focus:!bg-neutral-500/15 focus:!text-[var(--text)]" : "!text-[var(--brand)] focus:!bg-[var(--brand-soft)] focus:!text-[var(--brand)]"}`} onSelect={logout}><LogOut size={15} />Cerrar sesión</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -54,6 +55,8 @@ export function WorkspaceSidebar({ side, profileOpen, setProfileOpen, sessionMem
             layout
             whileTap={press}
             key={label}
+            onPointerEnter={() => onSectionIntent(label)}
+            onFocus={() => onSectionIntent(label)}
             onClick={() => go(label)}
             className={page === label ? "active" : ""}
           >

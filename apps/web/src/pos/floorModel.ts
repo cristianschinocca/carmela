@@ -3,7 +3,7 @@ import { ensureCounterTableSequenceAtLeast } from "../stores/counterSequence";
 export type Line = { id: string; productId: number; quantity: number; note?: string; unitPrice?: number; unitDiscount?: number };
 export type Area = string;
 export type SectorLayout = { x: number; y: number; width: number; height: number };
-export type Sector = { id: Area; label: string; description: string; limit: number; columns: number; start: number; minHeight: number; layout?: SectorLayout; autoFit?: boolean };
+export type Sector = { id: Area; label: string; description: string; limit: number; columns: number; start: number; minHeight: number; layout?: SectorLayout; autoFit?: boolean; tableGridColumns?: number };
 export type PinPurpose = "enter" | "confirm-command" | "request-bill" | "transfer" | "settle";
 export type Table = {
   id: string;
@@ -311,19 +311,7 @@ const distributeAreas = <T extends Omit<Table, "area">>(
     return { ...table, area, ...tablePosition(counts[area]++, area) };
   });
 };
-const initialTables = (): Table[] =>
-  distributeAreas(
-    Array.from({ length: 30 }, (_, index) => ({
-      id: `table-${index + 1}`,
-      name: `Mesa ${index + 1}`,
-      guests: 2,
-      items: [],
-      discount: 0,
-      billRequested: false,
-      operatorId: undefined,
-      ...tablePosition(index),
-    })),
-  );
+const initialTables = (): Table[] => [];
 const loadTables = (floorKey = KEY, sectorsKey = SECTORS_KEY) => {
   try {
     const parsed = JSON.parse(localStorage.getItem(floorKey) || "null");
@@ -417,34 +405,5 @@ export const loadInitialFloor = (floorKey = KEY, sectorsKey = SECTORS_KEY): Tabl
     localStorage.setItem(floorKey, JSON.stringify(existing));
     localStorage.setItem(migrationKey, "1");
   }
-  const seedKey = floorKey === KEY ? "carmela.pos.seed.128.v1" : `${floorKey}.seed.128.v1`;
-  if (localStorage.getItem(seedKey)) return compactCounterSlots(existing);
-  const sectors = loadSectors(sectorsKey);
-  const next = [...existing];
-  for (const area of ["salon", "patio"] as const) {
-    if (!sectors.some((sector) => sector.id === area)) continue;
-    const target = SECTOR_TABLE_LIMIT;
-    const usedNumbers = new Set(next.filter((table) => table.area === area).map((table) => Number(table.name.match(/\d+/)?.[0])).filter(Boolean));
-    let number = 1;
-    const count = next.filter((table) => table.area === area).length;
-    for (let index = count; index < target; index++) {
-      while (usedNumbers.has(number)) number++;
-      usedNumbers.add(number);
-      next.push({
-        id: `table-seed-${area}-${number}`,
-        name: `Mesa ${number}`,
-        guests: 2,
-        items: [],
-        discount: 0,
-        billRequested: false,
-        area,
-        ...tablePosition(index, area),
-      });
-      number++;
-    }
-  }
-  localStorage.setItem(floorKey, JSON.stringify(next));
-  localStorage.setItem(seedKey, "1");
-  return compactCounterSlots(next);
+  return compactCounterSlots(existing);
 };
-

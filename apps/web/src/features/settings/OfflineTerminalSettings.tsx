@@ -58,16 +58,20 @@ export function OfflineTerminalSettings({ userId }: { userId: string }) {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo registrar esta PC."); }
     finally { setBusy(false); }
   };
-  return <section className="panel mt-5 !max-w-[650px]" aria-labelledby="offline-terminal-title">
-    <div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand)]"><Laptop size={19} aria-hidden="true" /></span><div><h2 id="offline-terminal-title">Terminal sin conexión</h2><p className="mt-1 text-xs text-[var(--muted)]">Identificá la computadora principal de esta cafetería.</p></div></div>
-    {workspaces.length > 1 && <label className="field mt-5">Cafetería<select value={workspace} disabled={busy} onChange={(event) => setWorkspace(event.target.value)}><option value="">Seleccioná una cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-    {loading && <p role="status" className="mt-5 text-xs text-[var(--muted)]">Consultando terminal…</p>}
-    {error && <div role="alert" className="mt-5 text-xs text-red-500">{error} <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Reintentar</button></div>}
-    {status && <div className="mt-5 border-t border-[var(--border)] pt-4">
-      <p className="text-sm font-semibold">{status.isCurrent ? "Esta PC está registrada" : status.registered ? "Otra PC está registrada" : "Sin PC registrada"}</p>
-      <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">{status.isCurrent ? "Esta identificación corresponde a este navegador. Si borrás sus datos, dejará de reconocerse." : status.registered ? "Ya existe una PC registrada para esta cafetería. El cambio de terminal estará disponible cuando se integren los cobros pendientes." : "Registrá esta PC desde el navegador que usará el local."}</p>
-      {!status.registered && <button type="button" className="button mt-4" disabled={busy} onClick={() => void register()}>{busy && <LoaderCircle className="spinner" size={15} />}Registrar esta PC</button>}
-    </div>}
-    <p className="mt-5 rounded-lg border border-[var(--border)] px-3 py-2.5 text-xs leading-relaxed text-[var(--muted)]">El registro prepara la terminal. Los cobros sin internet y el cambio de PC todavía no están disponibles.</p>
+  return <section className="pt-5" aria-labelledby="offline-terminal-title">
+    <div className="flex items-start gap-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--bg)] text-[var(--muted)]"><Laptop size={17} aria-hidden="true" /></span>
+      <div className="min-w-0"><h2 id="offline-terminal-title" className="text-sm font-semibold">Terminal sin conexión</h2><p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">Computadora habilitada para trabajar cuando se corta internet.</p></div>
+    </div>
+    <div className="mt-4 pl-0 sm:pl-12">
+      {workspaces.length > 1 && <label className="field mb-4">Cafetería<select value={workspace} disabled={busy} onChange={(event) => setWorkspace(event.target.value)}><option value="">Seleccioná una cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+      {loading && <p role="status" className="text-xs text-[var(--muted)]">Consultando terminal…</p>}
+      {error && <div role="alert" className="text-xs text-red-500">{error} <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Reintentar</button></div>}
+      {status && <div className="rounded-lg border border-[var(--border)] px-4 py-3">
+        <p className="flex items-center gap-2 text-xs font-semibold"><span aria-hidden="true" className={`size-2 rounded-full ${status.isCurrent ? "bg-emerald-500" : "bg-[var(--muted)]"}`} />{status.isCurrent ? "Esta PC está registrada" : status.registered ? "Otra PC está registrada" : "Sin PC registrada"}</p>
+        <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">{status.isCurrent ? "La identificación está guardada en este navegador. Si borrás sus datos, dejará de reconocerse." : status.registered ? "Esta cafetería ya tiene una terminal registrada. El cambio de PC aún no está disponible desde aquí." : "Registrá esta PC desde el navegador que usará el local."}</p>
+        {!status.registered && <button type="button" className="button mt-3" disabled={busy} onClick={() => void register()}>{busy && <LoaderCircle className="spinner" size={15} />}Registrar esta PC</button>}
+      </div>}
+    </div>
   </section>;
 }

@@ -4,7 +4,7 @@ import { validId } from "../catalog/validation.js";
 import { parseSector, parseTable } from "./floor.js";
 
 type Db = ReturnType<typeof tenantDatabase>;
-type Sector = { id: string; label: string; description: string; limit: number; columns: number; start: number; minHeight: number; layout?: { x: number; y: number; width: number; height: number }; autoFit?: boolean };
+type Sector = { id: string; label: string; description: string; limit: number; columns: number; start: number; minHeight: number; layout?: { x: number; y: number; width: number; height: number }; autoFit?: boolean; tableGridColumns?: number };
 type Table = { id: string; name: string; area: string; x: number; y: number; slot: number | null; number: number };
 export type FloorChange = { id: string; expectedVersion: number; sectors: Sector[]; tables: Table[] };
 const key = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9_-]{1,120}$/.test(value);
@@ -18,10 +18,10 @@ export function parseFloor(value: unknown): FloorChange | null {
   for (const item of v.sectors) {
     if (!item || typeof item !== "object") return null;
     const s = item as Record<string, unknown>;
-    if (!key(s.id) || typeof s.label !== "string" || typeof s.description !== "string" || !int(s.columns, 3, 12) || !int(s.start, 1, 12) || !int(s.limit, 1, 60) || !int(s.minHeight, 140, 3000) || (s.autoFit !== undefined && typeof s.autoFit !== "boolean")) return null;
+    if (!key(s.id) || typeof s.label !== "string" || typeof s.description !== "string" || !int(s.columns, 3, 12) || !int(s.start, 1, 12) || !int(s.limit, 1, 60) || !int(s.minHeight, 140, 3000) || (s.autoFit !== undefined && typeof s.autoFit !== "boolean") || (s.tableGridColumns !== undefined && !int(s.tableGridColumns, 1, 64))) return null;
     const parsed = parseSector({ name: s.label, description: s.description, kind: s.id === "counter" ? "counter" : "tables", position: sectors.length, layout: s.layout ?? null });
     if (!parsed || sectors.some((x) => x.id === s.id)) return null;
-    sectors.push({ id: s.id, label: parsed.name, description: parsed.description, limit: s.limit, columns: s.columns, start: s.start, minHeight: s.minHeight, ...(parsed.layout ? { layout: parsed.layout } : {}), ...(s.autoFit !== undefined ? { autoFit: s.autoFit } : {}) });
+    sectors.push({ id: s.id, label: parsed.name, description: parsed.description, limit: s.limit, columns: s.columns, start: s.start, minHeight: s.minHeight, ...(parsed.layout ? { layout: parsed.layout } : {}), ...(s.autoFit !== undefined ? { autoFit: s.autoFit } : {}), ...(s.tableGridColumns !== undefined ? { tableGridColumns: s.tableGridColumns as number } : {}) });
   }
   const tables: Table[] = [];
   for (const item of v.tables) {

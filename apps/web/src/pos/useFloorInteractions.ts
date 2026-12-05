@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { FREEFORM_MIN_HEIGHT, MAX_SECTOR_HEIGHT, TABLE_SLOT_LIMIT, tableGridMetrics, materializeTableSlots, sectorRect, sectorObstacles, moveSectorRect, resizeSectorAndPush, type Area, type Sector, type SectorLayout, type SectorRect, type Table } from "./floorModel";
 
-type SectorResizeMetrics = { widthOffset: number; chromeHeight: number; rowHeight: number; rowGap: number; lastSlot: number; compact: boolean };
+type SectorResizeMetrics = { chromeHeight: number; rowHeight: number; rowGap: number; lastSlot: number; columns: number };
 type SectorDragGesture = {
   id: string; pointerId: number; x: number; pageY: number; layout: SectorLayout;
   latest: SectorLayout; boardWidth: number; moved: boolean;
@@ -72,20 +72,17 @@ export function useFloorInteractions({ boardRef, boardHeight, setBoardHeight, se
     const listStyles = getComputedStyle(list);
     const visible = tables.filter((table) => table.area === id && (id !== "counter" || table.items.length || table.billRequested));
     return {
-      widthOffset: list.clientWidth - element.getBoundingClientRect().width,
       chromeHeight: parseFloat(styles.paddingTop) + head.offsetHeight +
         parseFloat(getComputedStyle(head).marginBottom) + parseFloat(styles.paddingBottom) +
         parseFloat(listStyles.paddingTop) + parseFloat(listStyles.paddingBottom) + 2,
       rowHeight: parseFloat(listStyles.gridAutoRows) || 56,
       rowGap: parseFloat(listStyles.rowGap) || 11,
       lastSlot: Math.max(-1, ...visible.map((table, index) => table.slot ?? index)),
-      compact: id === "counter",
+      columns: Number(list.style.getPropertyValue("--table-columns")) || tableGridMetrics(list.clientWidth, id === "counter").columns,
     };
   };
-  const sectorGridColumns = (metrics: SectorResizeMetrics, width: number) =>
-    tableGridMetrics(Math.max(0, width + metrics.widthOffset), metrics.compact).columns;
-  const minimumSectorHeight = (metrics: SectorResizeMetrics, width: number) => {
-    const rows = Math.floor(metrics.lastSlot / sectorGridColumns(metrics, width)) + 1;
+  const minimumSectorHeight = (metrics: SectorResizeMetrics) => {
+    const rows = Math.floor(metrics.lastSlot / metrics.columns) + 1;
     return Math.min(MAX_SECTOR_HEIGHT, Math.max(FREEFORM_MIN_HEIGHT, Math.ceil(
       metrics.chromeHeight + (rows ? rows * metrics.rowHeight + (rows - 1) * metrics.rowGap : 0),
     )));
@@ -113,7 +110,7 @@ export function useFloorInteractions({ boardRef, boardHeight, setBoardHeight, se
     }
     const height = Math.max(FREEFORM_MIN_HEIGHT, Math.min(MAX_SECTOR_HEIGHT, Math.round(resize.layout.height + pointerDeltaY)));
     const targetWidth = width * resize.boardWidth;
-    const minimumHeight = minimumSectorHeight(resize.metrics, Math.min(targetWidth, resize.layout.width * resize.boardWidth));
+    const minimumHeight = minimumSectorHeight(resize.metrics);
     resize.latest = resizeSectorAndPush(resize.sectors, resize.id, {
       x: x * resize.boardWidth, y: resize.layout.y, width: targetWidth, height,
     }, resize.boardWidth, minimumHeight);
@@ -128,7 +125,7 @@ export function useFloorInteractions({ boardRef, boardHeight, setBoardHeight, se
       element.classList.remove("auto-fit");
     }
     const resized = resize.latest.find((sector) => sector.id === resize.id);
-    const columns = sectorGridColumns(resize.metrics, (resized?.layout?.width || width) * resize.boardWidth);
+    const columns = resized?.tableGridColumns ?? resize.metrics.columns;
     resize.elements.get(resize.id)?.querySelector<HTMLElement>(".floor-sector-tables")?.style.setProperty("--table-columns", String(columns));
     const boardHeight = Math.max(300, ...resize.latest.map((sector) => (sector.layout?.y || 0) + (sector.layout?.height || 0) + 16));
     boardRef.current?.style.setProperty("--floor-board-height", `${boardHeight + window.innerHeight}px`);
@@ -315,10 +312,9 @@ export function useFloorInteractions({ boardRef, boardHeight, setBoardHeight, se
     setResizingSectorId(null);
     settleSectorGesture();
     if (resize.moved) {
-      const targetWidth = (resize.latest.find((sector) => sector.id === resize.id)?.layout?.width || resize.layout.width) * resize.boardWidth;
       const nextHeight = Math.max(300, ...resize.latest.map((sector) => (sector.layout?.y || 0) + (sector.layout?.height || 0) + 16));
       setSectors(resize.latest);
-      setTableColumns((current) => ({ ...current, [resize.id]: sectorGridColumns(resize.metrics, targetWidth) }));
+      setTableColumns((current) => ({ ...current, [resize.id]: resize.latest.find((sector) => sector.id === resize.id)?.tableGridColumns ?? resize.metrics.columns }));
       setBoardHeight(nextHeight);
       boardRef.current?.style.setProperty("--floor-board-height", `${nextHeight}px`);
     }
@@ -339,7 +335,7 @@ export function useFloorInteractions({ boardRef, boardHeight, setBoardHeight, se
       return resizeSectorAndPush(current, sector.id, {
         x: item.layout.x * boardWidth, y: item.layout.y, width,
         height: Math.max(FREEFORM_MIN_HEIGHT, Math.min(MAX_SECTOR_HEIGHT, item.layout.height + deltaHeight)),
-      }, boardWidth, metrics ? minimumSectorHeight(metrics, Math.min(width, item.layout.width * boardWidth)) : FREEFORM_MIN_HEIGHT);
+      }, boardWidth, metrics ? minimumSectorHeight(metrics) : FREEFORM_MIN_HEIGHT);
     });
   };
   const slotAtPointer = (area: Area, clientX: number, clientY: number) => {
@@ -348,10 +344,11 @@ export function useFloorInteractions({ boardRef, boardHeight, setBoardHeight, se
     const list = sector?.querySelector<HTMLElement>(".floor-sector-tables");
     if (!list) return 0;
     const rect = list.getBoundingClientRect();
-    const { size, gap, columns } = tableGridMetrics(list.clientWidth, area === "counter");
+    const { size, gap, columns: measuredColumns } = tableGridMetrics(list.clientWidth, area === "counter");
+    const columns = sectors.find(item => item.id === area)?.tableGridColumns ?? measuredColumns;
     const rowHeight = area === "counter" ? (window.innerWidth <= 760 ? 42 : 46) : (window.innerWidth <= 760 ? 52 : 56);
-    const column = Math.max(0, Math.min(columns - 1, Math.floor((clientX - rect.left - 4 + gap / 2) / (size + gap))));
-    const row = Math.max(0, Math.floor((clientY - rect.top - 4 + gap / 2) / (rowHeight + gap)));
+    const column = Math.max(0, Math.min(columns - 1, Math.floor((clientX - rect.left + list.scrollLeft - 4 + gap / 2) / (size + gap))));
+    const row = Math.max(0, Math.floor((clientY - rect.top + list.scrollTop - 4 + gap / 2) / (rowHeight + gap)));
     return Math.min(TABLE_SLOT_LIMIT - 1, row * columns + column);
   };
   const moveTableTo = (id: string, area: Area, slot: number) => {

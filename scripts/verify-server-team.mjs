@@ -13,10 +13,15 @@ try {
       if (req.method() === 'PUT') { lastPut = req.postDataJSON(); employees = [{ ...employees[0], ...lastPut, version: 1 }]; return r.fulfill({ status: 204 }); }
       return r.fulfill({ json: employees });
     });
-    await page.goto('http://127.0.0.1:5174/');
+    let clockRequests = 0;
+    await page.addInitScript(() => localStorage.setItem('carmela.clock.v1', JSON.stringify([{ name: 'Dato local anterior' }])));
+    await page.route('**/api/workspaces/cafe/team/attendance/status', r => r.fulfill({ json: employees.map(({ legacyId, name, role }) => ({ legacyId, name, role, clockedIn: clockRequests > 0, clockedInAt: clockRequests ? '2026-12-04T12:00:00Z' : null })) }));
+    await page.route('**/api/workspaces/cafe/team/attendance/clock', r => { assert.equal(r.request().postDataJSON().pin, '1357'); clockRequests++; return r.fulfill({ json: { status: 'completed', name: 'Ana López', kind: 'Entrada', at: '2026-12-04T12:00:00Z' } }); });
+    await page.goto(process.env.POS_TEST_BASE ?? 'http://127.0.0.1:5174/');
     if (width < 760) await page.getByRole('button', { name: 'Abrir navegación' }).click();
     await page.getByRole('button', { name: 'Equipo', exact: true }).click();
     await page.getByText('Empleados de la cafetería.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Datos locales' }).count(), 0);
     await page.getByRole('button', { name: 'Nuevo empleado' }).click();
     const dialog = page.getByRole('dialog', { name: 'Nuevo empleado' });
     await dialog.getByLabel('Nombre completo').fill('Ana Pérez');
@@ -33,13 +38,14 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     if (width >= 760) {
       await page.getByRole('button', { name: 'Fichaje', exact: true }).click();
-      await page.getByRole('button', { name: 'Datos locales' }).click();
+      assert.equal(await page.getByRole('button', { name: 'Datos locales' }).count(), 0);
       await page.getByRole('button', { name: 'Abrir fichaje', exact: true }).click();
-      const before = await page.evaluate(() => JSON.parse(localStorage.getItem('carmela.clock.v1') || '[]').length);
-      await page.keyboard.type('4829');
+      await page.keyboard.type('1357');
       await page.keyboard.press('Enter');
-      await page.getByRole('heading', { name: /Salida|Entrada/ }).waitFor();
-      await page.waitForFunction((count) => JSON.parse(localStorage.getItem('carmela.clock.v1') || '[]').length === count + 1, before);
+      await page.getByRole('heading', { name: /Entrada/ }).waitFor();
+      assert.equal(clockRequests, 1);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('carmela.clock.v1')).length), 1);
+
     }
     await context.close();
   }

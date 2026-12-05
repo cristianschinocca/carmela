@@ -67,13 +67,7 @@ export type ClockEntry = {
 export const TEAM_STORAGE = "carmela.team.v1";
 export const CLOCK_STORAGE = "carmela.clock.v1";
 
-export const defaultTeam: TeamMember[] = [
-  { id: 1, name: "Camila López", role: "Propietario", pin: "4829", active: true, clockedIn: true, lastClock: "08:02" },
-  { id: 2, name: "Tomás Vega", role: "Barista", pin: "2468", active: true, clockedIn: true, lastClock: "08:07" },
-  { id: 3, name: "Micaela Ruiz", role: "Mozo", pin: "1357", active: true, clockedIn: true, lastClock: "09:01" },
-  { id: 4, name: "Julián Paz", role: "Cajero", pin: "2580", active: true, clockedIn: false, lastClock: "Ayer · 16:04" },
-  { id: 5, name: "Sofía Castro", role: "Encargado", pin: "8642", active: true, clockedIn: false, lastClock: "Ayer · 17:12" },
-];
+export const defaultTeam: TeamMember[] = [];
 
 const load = <T,>(key: string, fallback: T): T => {
   try {

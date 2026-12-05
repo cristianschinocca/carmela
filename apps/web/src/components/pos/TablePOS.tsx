@@ -91,7 +91,7 @@ export default function TablePOS({
   }, [openCounterKey, serverAccounts, serverView, onCounterHandled]);
   const [tables, setTables] = useState<Table[]>(() => initialTables ?? loadInitialFloor(floorKey, sectorsKey));
   const [sectors, setSectors] = useState<Sector[]>(() => initialSectors ?? loadSectors(sectorsKey));
-  const [tableColumns, setTableColumns] = useState<Record<Area, number>>({});
+  const [tableColumns, setTableColumns] = useState<Record<Area, number>>(() => Object.fromEntries(sectors.filter(sector => sector.tableGridColumns).map(sector => [sector.id, sector.tableGridColumns!])));
   const reducedMotion = useReducedMotion();
   const boardRef = useRef<HTMLDivElement>(null);
   const accountDialogRef = useRef<HTMLElement>(null);
@@ -137,7 +137,8 @@ export default function TablePOS({
       return true;
     }
     if (!serverWorkspace) { onLocalFloorSave?.(floorVersion); setLayoutMode(false); if (onLocalFloorSave) onToast("Plano guardado en este dispositivo; falta sincronizarlo."); return true; }
-    const operation = floorPending ?? planRequest(crypto.randomUUID(), floorVersion, sectors, tables);
+    const savedSectors = sectors.map(sector => sector.id === "counter" ? sector : { ...sector, tableGridColumns: sector.tableGridColumns ?? tableColumns[sector.id] ?? 1 });
+    const operation = floorPending ?? planRequest(crypto.randomUUID(), floorVersion, savedSectors, tables);
     const baseline = floorEditBaseline.current ? JSON.parse(floorEditBaseline.current) as FloorRequest : null;
     const structure = (plan: FloorRequest) => JSON.stringify({ sectors: plan.sectors.map(({ id }) => id).sort(), tables: plan.tables.map(({ id, area, name }) => ({ id, area, name })).sort((a, b) => a.id.localeCompare(b.id)) });
     const geometryOnly = !floorPending && !!baseline && structure(baseline) === structure(operation);
@@ -146,7 +147,7 @@ export default function TablePOS({
     try {
       const result = await floorClient.save(serverWorkspace, operation);
       localStorage.removeItem(`${floorKey}.request`);
-      setFloorVersion(result.version); onLocalFloorSave?.(result.version, operation, geometryOnly); floorEditBaseline.current = null; setFloorPending(null); setFloorConflict(false); setLayoutMode(false);
+      setSectors(operation.sectors); setFloorVersion(result.version); onLocalFloorSave?.(result.version, operation, geometryOnly); floorEditBaseline.current = null; setFloorPending(null); setFloorConflict(false); setLayoutMode(false);
       onToast("Plano guardado en la cafetería."); return true;
     } catch (error) {
       if (error instanceof FloorRequestError && error.status === 400) {
@@ -826,7 +827,7 @@ export default function TablePOS({
               {area.id === "counter" && counterHovered && !layoutMode && canOpenCounter && <kbd className="floor-enter-hint">↵ Enter para abrir</kbd>}
               <div className="floor-sector-tables" style={{ "--table-columns": tableColumns[area.id] || 1 } as CSSProperties}>
                 <AnimatePresence initial={false}>
-                {areaTables.map((table, index) => {
+                {[...areaTables].sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)).map((table, index) => {
                   const serverAccount = serverAccounts.get(table.id);
                   const status = serverView ? serverAccount?.billRequested ? "billing" : serverOccupied.has(table.id) || (serverAccount && serverView.pendingIds.includes(serverAccount.id)) ? "occupied" : "free" : table.billRequested && table.items.length ? "billing" : table.items.length ? "occupied" : "free";
                   const slot = table.slot ?? index;

@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { money, photos, type Product } from "../../data";
+import { money, type Product } from "../../data";
 import {
   fadeUp,
   modalVariants,
@@ -41,7 +41,7 @@ const emptyProduct = (categories: string[]): Product => ({
   category: categories[0] ?? "",
   description: "",
   price: 0,
-  image: photos.coffee,
+  image: "",
   available: true,
   onlineVisible: true,
 });
@@ -115,7 +115,7 @@ export function ProductManager({
       id: editing.id,
       name: editing.name.trim(),
       description: editing.description.trim(),
-      image: editing.image.trim() || photos.coffee,
+      image: editing.image.trim() || "",
     });
     if (saved) setEditing(null);
   };

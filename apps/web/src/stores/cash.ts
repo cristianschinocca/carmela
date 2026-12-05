@@ -1,7 +1,7 @@
-// Demo values shared by the cash dialog and the dashboard summary.
-export const CASH_BASE_EXPECTED = 164500;
-export const CASH_SALES = 114500;
-export const OTHER_PAYMENTS = 170000;
+// Compatibilidad con registros locales anteriores; sin saldos precargados.
+export const CASH_BASE_EXPECTED = 0;
+export const CASH_SALES = 0;
+export const OTHER_PAYMENTS = 0;
 
 export type CashMovementKind = "proveedor" | "empleado" | "gasto" | "ajuste" | "retiro";
 

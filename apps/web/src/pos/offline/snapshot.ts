@@ -32,6 +32,25 @@ async function access(userId: string, workspace: string, value?: Snapshot): Prom
 export const posSnapshot = {
   save: (userId: string, workspace: string, snapshot: Snapshot) => access(userId, workspace, snapshot),
   load: (userId: string, workspace: string) => access(userId, workspace),
+  invalidateCash: async (workspace: string, shiftId: string) => {
+    const db = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("snapshots", "readwrite");
+        const cursor = tx.objectStore("snapshots").openCursor();
+        cursor.onsuccess = () => {
+          const item = cursor.result;
+          if (!item) return;
+          const key: unknown = typeof item.key === "string" ? JSON.parse(item.key) : null;
+          const snapshot = item.value as Snapshot;
+          if (Array.isArray(key) && key[1] === workspace && snapshot.inventory?.cash?.id === shiftId) item.update({ ...snapshot, inventory: { ...snapshot.inventory, cash: null } });
+          item.continue();
+        };
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error("No se pudo actualizar la caja de la copia sin conexión. Reintentá la confirmación."));
+      });
+    } finally { db.close(); }
+  },
   updateFloor: async (userId: string, workspace: string, plan: FloorRequest, version: number) => {
     const db = await openDatabase();
     try {

@@ -10,6 +10,12 @@ test("valida el plano y evita números duplicados", () => {
   assert.equal(parseFloor({ ...value, tables: [{ ...value.tables[0], name: "Mesa 61" }] }), null);
   assert.equal(parseFloor({ ...value, tables: [...value.tables, { ...value.tables[0], id: "mesa-2", name: "Mesa 2" }] }), null);
 });
+test("conserva y valida las columnas usadas para ubicar las mesas", () => {
+  const value = floor();
+  assert.equal(parseFloor({ ...value, sectors: [{ ...value.sectors[0], tableGridColumns: 14 }] })?.sectors[0].tableGridColumns, 14);
+  assert.equal(parseFloor({ ...value, sectors: [{ ...value.sectors[0], tableGridColumns: 0 }] }), null);
+  assert.equal(parseFloor({ ...value, sectors: [{ ...value.sectors[0], tableGridColumns: 65 }] }), null);
+});
 test("guarda el plano atómicamente y protege cuentas y versiones", { skip: !process.env.TENANT_DB_CATALOG_TEST_URL }, async () => {
   const db = tenantDatabase("catalog_test");
   try {

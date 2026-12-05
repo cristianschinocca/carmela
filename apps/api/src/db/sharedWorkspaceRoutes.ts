@@ -1,3 +1,4 @@
+import { createSharedSettingsRoutes } from "../settings/sharedRoutes.js";
 import { Router } from "express";
 import { centralDb } from "@mistro/db/central";
 import { createSharedCatalogRoutes } from "../catalog/sharedRoutes.js";
@@ -29,6 +30,7 @@ export function createSharedWorkspaceRoutes(deps: Dependencies) {
       return ready ? res.json({ id: workspaceId, available: true }) : res.status(409).json({ error: "La cafetería todavía no está lista en la base compartida." });
     } catch (error) { if (error instanceof SharedWorkspaceAccessError) return res.sendStatus(404); return next(error); }
   });
+  routes.use("/:workspaceId/settings", createSharedSettingsRoutes(deps));
   routes.use("/:workspaceId/catalog", createSharedCatalogRoutes(deps));
   routes.use("/:workspaceId/inventory", createSharedInventoryRoutes(deps));
   routes.use("/:workspaceId/team", createSharedTeamRoutes(deps));

@@ -4,7 +4,7 @@ import { validId } from "../catalog/validation.js";
 
 type Db = ReturnType<typeof tenantDatabase>;
 type Movement = { kind: "gasto" | "proveedor" | "empleado" | "retiro" | "ajuste"; direction: "in" | "out"; amount: number; payment: "Efectivo" | "Tarjeta" | "Transferencia"; concept: string; party: string; receipt: string; employeeId?: string; employeePayment?: { type: string; periodStart: string; periodEnd: string; paidAt: string } };
-export type Operation = { id: string; action: "open"; openingAmount: number } | { id: string; action: "record"; shiftId: string; expectedVersion: number; movementId: string; movement: Movement } | { id: string; action: "edit"; shiftId: string; expectedVersion: number; movementId: string; movementVersion: number; movement: Movement } | { id: string; action: "void"; shiftId: string; expectedVersion: number; movementId: string; movementVersion: number } | { id: string; action: "close"; shiftId: string; expectedVersion: number; countedAmount: number; differenceReason: string };
+export type Operation = { id: string; action: "open"; openingAmount: number } | { id: string; action: "record"; shiftId: string; expectedVersion: number; movementId: string; movement: Movement } | { id: string; action: "edit"; shiftId: string; expectedVersion: number; movementId: string; movementVersion: number; movement: Movement } | { id: string; action: "void"; shiftId: string; expectedVersion: number; movementId: string; movementVersion: number } | { id: string; action: "close"; shiftId: string; expectedVersion: number; countedAmount: number; differenceReason: string; denominations?: Record<string, number> };
 const integer = (x: unknown, min = 0): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= min && x <= 1_000_000_000_000;
 const text = (x: unknown, max: number): x is string => typeof x === "string" && x.trim().length <= max;
 const date = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(`${x}T00:00:00Z`)) && new Date(`${x}T00:00:00Z`).toISOString().startsWith(x);
@@ -28,7 +28,19 @@ export function parseCashOperation(value: unknown): Operation | null {
   if (!validId(v.id)) return null;
   if (v.action === 'open') return integer(v.openingAmount) ? { id: v.id, action: 'open', openingAmount: v.openingAmount } : null;
   if (!validId(v.shiftId) || !integer(v.expectedVersion) || v.expectedVersion >= 2147483647) return null;
-  if (v.action === 'close') return integer(v.countedAmount) && text(v.differenceReason, 500) ? { id: v.id, action: 'close', shiftId: v.shiftId, expectedVersion: v.expectedVersion, countedAmount: v.countedAmount, differenceReason: v.differenceReason.trim() } : null;
+  if (v.action === 'close') {
+    if (!integer(v.countedAmount) || !text(v.differenceReason, 500)) return null;
+    let denominations: Record<string, number> | undefined;
+    if (v.denominations !== undefined) {
+      if (!v.denominations || typeof v.denominations !== 'object' || Array.isArray(v.denominations)) return null;
+      const allowed = new Set(['10', '20', '50', '100', '200', '1000', '2000', '10000', '20000']);
+      const entries = Object.entries(v.denominations);
+      if (entries.some(([key, count]) => !allowed.has(key) || !integer(count) || count > 1_000_000)) return null;
+      if (entries.reduce((sum, [key, count]) => sum + Number(key) * Number(count), 0) !== v.countedAmount) return null;
+      denominations = Object.fromEntries(entries) as Record<string, number>;
+    }
+    return { id: v.id, action: 'close', shiftId: v.shiftId, expectedVersion: v.expectedVersion, countedAmount: v.countedAmount, differenceReason: v.differenceReason.trim(), ...(denominations ? { denominations } : {}) };
+  }
   if (!validId(v.movementId)) return null;
   if (v.action === 'void') return integer(v.movementVersion) ? { id: v.id, action: 'void', shiftId: v.shiftId, expectedVersion: v.expectedVersion, movementId: v.movementId, movementVersion: v.movementVersion } : null;
   const movement = parseMovement(v.movement);

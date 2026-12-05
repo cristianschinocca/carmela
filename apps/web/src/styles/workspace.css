@@ -130,6 +130,7 @@ html[data-theme='dark'] .account-catalog-tools .text-btn{background:#211f20}html
 /* Reserve the page scrollbar channel so opening a modal never shifts the app. */
 html{scrollbar-gutter:stable}
 html:has(.superadmin-login){scrollbar-gutter:auto}
+@media(min-width:761px){html:has([data-settings-dialog]) body[data-scroll-locked]{padding:12px!important}}
 
 /* La administración usa acentos neutros sin alterar el tema de las cafeterías. */
 .superadmin-frame{--brand:#3f3f46;--brand-deep:#27272a;--brand-soft:#e4e4e7;--green:#3f3f46;--border:#e4e4e7;--muted:#62626b}

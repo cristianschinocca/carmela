@@ -24,7 +24,7 @@ export function useFloorLayout({ boardRef, sectorsRef, resizeRef, sectors, setSe
     for (const element of elements) {
       const list = element.querySelector<HTMLElement>(".floor-sector-tables");
       const area = element.dataset.sectorId;
-      if (list && area && list.clientWidth) measuredColumns[area] = tableGridMetrics(list.clientWidth, area === "counter").columns;
+      if (list && area && list.clientWidth) measuredColumns[area] = current.find(sector => sector.id === area)?.tableGridColumns ?? tableGridMetrics(list.clientWidth, area === "counter").columns;
     }
     setTableColumns((previous) => Object.entries(measuredColumns).every(([area, count]) => previous[area] === count)
       ? previous : { ...previous, ...measuredColumns });

@@ -18,7 +18,6 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 export function ServerTeamManager({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
-  const [source, setSource] = useState<"server" | "local">("server");
   const [workspaces, setWorkspaces] = useState<CatalogWorkspace[]>(() => { const cached = cachedSingleWorkspace(queryClient, userId); return cached ? [cached] : []; });
   const [workspace, setWorkspace] = useState(() => cachedSingleWorkspace(queryClient, userId)?.id ?? "");
   const [employees, setEmployees] = useState<Employee[] | null>(() => { const id = cachedSingleWorkspace(queryClient, userId)?.id; return id ? queryClient.getQueryData<Employee[]>(["team", userId, id]) ?? null : null; });
@@ -41,13 +40,13 @@ export function ServerTeamManager({ userId }: { userId: string }) {
   }, [revision, queryClient, userId]);
   useEffect(() => {
     const current = ++generation.current;
-    if (!workspace || source !== "server") { setEmployees(null); return; }
+    if (!workspace) { setEmployees(null); return; }
     const key = ["team", userId, workspace] as const;
     setEmployees(queryClient.getQueryData<Employee[]>(key) ?? null);
     setLoading(true); setError("");
     void queryClient.fetchQuery({ queryKey: key, staleTime: CACHE_FRESH_MS, queryFn: () => request<Employee[]>(base(workspace)) }).then((rows) => { if (current === generation.current) setEmployees(rows); }).catch((reason: unknown) => { if (current === generation.current) { setEmployees(null); queryClient.removeQueries({ queryKey: key, exact: true }); setError(reason instanceof Error ? reason.message : "No se pudo cargar el equipo."); } }).finally(() => { if (current === generation.current) setLoading(false); });
     return () => { generation.current++; };
-  }, [workspace, source, revision, userId, queryClient]);
+  }, [workspace, revision, userId, queryClient]);
   const save = async (member: TeamMember) => {
     if (!employees || !workspace || loading || loadingWorkspaces || saving.current) return false;
     const current = generation.current, existing = employees.find((item) => item.legacyId === member.id);
@@ -87,13 +86,10 @@ export function ServerTeamManager({ userId }: { userId: string }) {
   };
   const members: TeamMember[] = employees?.map((employee) => ({ id: employee.legacyId, name: employee.name, role: employee.role, active: employee.active, pay: employee.pay ?? undefined, pin: "", clockedIn: employee.clockedIn, lastClock: employee.clockedInAt ? new Date(employee.clockedInAt).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }) : undefined })) ?? [];
   return <div className="grid gap-4">
-    <div className="flex flex-wrap items-center gap-2 text-sm"><span>Origen:</span><button type="button" className="button" aria-pressed={source === "server"} onClick={() => setSource("server")}>Cafetería</button><button type="button" className="button" aria-pressed={source === "local"} onClick={() => setSource("local")}>Datos locales</button></div>
-    {source === "local" ? <><p className="text-sm text-[var(--muted)]">Equipo guardado en este navegador. Los pagos de caja todavía utilizan estos datos locales.</p><TeamManager /></> : <>
-      <p className="text-sm text-[var(--muted)]">Empleados de la cafetería. El punto de venta conectado consulta este equipo; los pagos de caja todavía utilizan el equipo local.</p>
+      <p className="text-sm text-[var(--muted)]">Empleados de la cafetería.</p>
       {workspaces.length > 1 && <label>Cafetería <select aria-label="Cafetería" value={workspace} onChange={(event) => { setEmployees(null); setWorkspace(event.target.value); }}><option value="">Seleccionar cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       {(loading || loadingWorkspaces) && !employees && <p role="status">Cargando equipo…</p>}
       {error && <p role="alert">{error} <button type="button" className="button" onClick={() => setRevision((value) => value + 1)}>Actualizar</button></p>}
       {employees && <div inert={loading || loadingWorkspaces || undefined}><TeamManager remote={{ members, save, remove }} /></div>}
-    </>}
   </div>;
 }

@@ -1,62 +1,18 @@
-import { motion } from "motion/react";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { photos, type Product } from "../../data";
-import { press, subtleHover } from "../../motion";
+import { useQuery } from "@tanstack/react-query";
+import { Package, QrCode } from "lucide-react";
+import { catalogClient } from "../catalog/catalogClient";
+import { CACHE_FRESH_MS } from "../cache/workspaceCache";
 
-type Props = {
-  products: Product[];
-  categories: string[];
-  openMenu: () => void;
-};
-
-export function MenuAdminPage({ products, categories: categoryList, openMenu }: Props) {
-  return (
-    <div className="grid grid-cols-[1.1fr_1fr] gap-7 max-[1000px]:grid-cols-1">
-      <section className="panel !p-[35px] max-[1000px]:!p-[25px]">
-        <h2 className="!mb-2 !text-[22px] !leading-[1.3]">Menú público</h2>
-        <p className="max-w-[400px]">Consultá la carta que ven tus clientes.</p>
-        <div className="flex justify-between gap-[15px] border-b border-[var(--border)] py-5 text-[11px] text-[#8a977e] [&_strong]:font-medium [&_strong]:text-[#50633f]">
-          <span>Nombre del establecimiento</span>
-          <strong>Carmela</strong>
-        </div>
-        <div className="flex justify-between gap-[15px] border-b border-[var(--border)] py-5 text-[11px] text-[#8a977e] [&_strong]:font-medium [&_strong]:text-[#50633f]">
-          <span>Identidad visual</span>
-          <strong>
-              <i className="mr-[5px] inline-block size-[9px] rounded-full bg-[var(--brand)]" /> Rosa
-          </strong>
-        </div>
-        <div className="flex justify-between gap-[15px] border-b border-[var(--border)] py-5 text-[11px] text-[#8a977e] [&_strong]:font-medium [&_strong]:text-[#50633f]">
-          <span>Productos visibles</span>
-          <strong>
-            {products.filter(
-              (item) => item.available && item.onlineVisible !== false,
-            ).length}{" "}
-            productos · {categoryList.length} categorías
-          </strong>
-        </div>
-        <button className="button primary !mt-[26px]" onClick={openMenu}>
-          Ver menú público <ArrowUpRight size={17} />
-        </button>
-        <p className="help-copy max-w-[400px]">
-          Vista previa local. La publicación y el QR se
-          conectarán en la próxima etapa.
-        </p>
-      </section>
-      <motion.button
-        whileHover={subtleHover}
-        whileTap={press}
-        className="relative min-h-[470px] overflow-hidden rounded-3xl !text-white after:absolute after:inset-0 after:[background:linear-gradient(0deg,#681d40e8,#681d4033)] max-[1000px]:min-h-[350px]"
-        onClick={openMenu}
-      >
-        <img className="absolute inset-0 size-full object-cover" src={photos.shop} alt="" />
-        <div className="absolute right-8 bottom-[35px] left-8 z-[1]">
-          <span className="text-[34px] font-extrabold">Carmela.</span>
-          <h2 className="!my-3.5 !text-[25px] !leading-[1.3]">Menú digital</h2>
-          <span className="mt-7 flex items-center gap-3 text-xs !text-white">
-            Ver menú público <ArrowRight size={18} />
-          </span>
-        </div>
-      </motion.button>
-    </div>
-  );
+export function MenuAdminPage({ userId }: { userId: string }) {
+  const workspaces = useQuery({ queryKey: ["workspaces", userId], staleTime: CACHE_FRESH_MS, queryFn: () => catalogClient.workspaces() });
+  const active = workspaces.data?.filter(item => item.status === "active") ?? [];
+  const workspace = active.length === 1 ? active[0] : active.find(item => item.id === localStorage.getItem(`mistro.pos.workspace.${userId}`));
+  const catalog = useQuery({ queryKey: ["catalog", userId, workspace?.id], enabled: Boolean(workspace), staleTime: CACHE_FRESH_MS, queryFn: async () => {
+    const [categories, products] = await Promise.all([catalogClient.categories(workspace!.id), catalogClient.products(workspace!.id)]);
+    return { categories, products };
+  } });
+  if (workspaces.error || catalog.error) return <p role="alert" className="text-xs">No se pudo consultar el menú de la cafetería.</p>;
+  if (workspaces.isPending || (workspace && catalog.isPending)) return <p role="status" className="text-xs">Cargando menú…</p>;
+  if (!workspace || !catalog.data) return <p className="text-xs text-[var(--muted)]">Seleccioná una cafetería activa desde el punto de venta.</p>;
+  return <section className="panel grid gap-4"><div className="flex items-center gap-2"><QrCode size={18}/><h2>Menú público · {workspace.name}</h2></div><p className="flex items-center gap-2 text-xs text-[var(--muted)]"><Package size={16}/>{catalog.data.products.filter(item => item.available && item.onlineVisible).length} productos visibles · {catalog.data.categories.length} categorías</p><a href={`/#menu/${encodeURIComponent(workspace.id)}`} target="_blank" rel="noopener noreferrer" className="button w-fit">Abrir menú público</a></section>;
 }

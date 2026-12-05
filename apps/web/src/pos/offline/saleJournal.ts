@@ -1,3 +1,4 @@
+import { hasPendingCashClose } from "../../features/cash/pendingCashClose";
 import type { AccountOperation, OfflineInventory, SettlementOperation } from "../serverAccountClient";
 import { draftStoreName, openDatabase, scopeKey, type Scope } from "./accountJournal";
 import type { Snapshot } from "./snapshot";
@@ -69,6 +70,7 @@ export const saleJournal = {
     }); } finally { db.close(); }
   },
   async queue(scope: Scope, name: string, account: AccountOperation, payment: SettlementOperation["payment"], expectedDraft: string | null): Promise<void> {
+    if (hasPendingCashClose(scope.workspace)) throw new Error("Hay un cierre de caja pendiente de confirmar. Conectate y resolvelo antes de cobrar sin conexión.");
     const db = await openDatabase();
     try { await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["snapshots", "offline-sales", "account-operations", draftStoreName], "readwrite");

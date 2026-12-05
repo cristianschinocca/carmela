@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage();
+  let signedIn = false;
+  const user = { id: 'real-data-user', name: 'Usuario real', email: 'real@example.com', role: 'user' };
+  await page.addInitScript(() => localStorage.setItem('carmela.products.v1', JSON.stringify([{ id: 1, name: 'Producto de demostración antiguo', price: 99999 }])));
+  await page.route('**/api/auth/get-session', route => route.fulfill({ json: signedIn ? { user, session: { id: 's', userId: user.id, expiresAt: '2099-01-01T00:00:00Z' } } : null }));
+  await page.route('**/api/auth/sign-in/email', route => { signedIn = true; return route.fulfill({ json: { user, token: 'test' } }); });
+  await page.route('**/api/workspaces', route => route.fulfill({ json: [{ id: 'cafe-real', name: 'Café real', status: 'active', storageMode: 'shared' }] }));
+  let summaryFails = false;
+  await page.route('**/pos/sales/summary?**', route => summaryFails ? route.fulfill({ status: 403, json: { error: 'Acceso denegado' } }) : route.fulfill({ json: { total: '12500', count: '5', covers: '8' } }));
+  await page.route('**/cash/current', route => route.fulfill({ json: { expectedAmount: '7000', cashSales: '2000' } }));
+  await page.route('**/catalog/products?**', route => route.fulfill({ json: { items: [], nextOffset: null } }));
+  await page.route('**/catalog/categories', route => route.fulfill({ json: [] }));
+  await page.goto(process.env.POS_TEST_BASE ?? 'http://127.0.0.1:5187');
+  await page.getByLabel('Correo electrónico').fill(user.email);
+  await page.getByLabel('Contraseña', { exact: true }).fill('test-password-1234');
+  await page.getByRole('button', { name: 'Ingresar al panel' }).click();
+  await page.getByText('$ 12.500', { exact: true }).waitFor();
+  await page.getByText('$ 7.000', { exact: true }).waitFor();
+  assert.equal(await page.getByText('$ 284.500', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Productos', exact: true }).click();
+  await page.getByRole('button', { name: 'Nuevo producto', exact: true }).waitFor();
+  assert.equal(await page.getByText('Producto de demostración antiguo', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Resumen', exact: true }).click();
+  summaryFails = true;
+  await page.getByRole('button', { name: 'Hoy', exact: true }).click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(await page.getByText('$ 12.500', { exact: true }).count(), 0, 'Un error de acceso no deja cifras anteriores visibles.');
+  assert.equal(await page.evaluate(() => localStorage.getItem('carmela.products.v1') !== null), true, 'No se borran registros locales ajenos a la limpieza del código.');
+  console.log('Resumen real, rechazo de datos demo y errores sin cifras ficticias OK');
+} finally { await browser.close(); }

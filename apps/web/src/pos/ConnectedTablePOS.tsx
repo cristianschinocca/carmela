@@ -105,7 +105,7 @@ export function ConnectedTablePOS({ userId, offline, products, categories, onToa
     localStorage.setItem(lastKey, workspace);
     const prepare = async (remote: RemoteFloor | null, localOnly = false) => {
       if (!active) return;
-      if (!localOnly && remote && !remote.initialized && workspaces.find((item) => item.id === workspace)?.storageMode === "shared") {
+      if (!localOnly && remote && !remote.initialized) {
         throw new Error("El plano de esta cafetería todavía no está preparado en el servidor. No se abrirán cuentas locales.");
       }
       if (await saleJournal.hasOtherUser(userId, workspace)) { if (active) { setError("Hay cobros de otra sesión pendientes en esta PC. Iniciá esa sesión y sincronizalos antes de continuar."); setLoading(false); } return; }
@@ -123,18 +123,6 @@ export function ConnectedTablePOS({ userId, offline, products, categories, onToa
             serverView: { userId, workspace, accounts: snapshot.accounts, products: snapshot.products, employees: snapshot.employees, offline: true, pendingIds, pendingSales: sales.length, snapshotAt: snapshot.savedAt, inventory: snapshot.inventory } });
           setError(""); setLoading(false); return;
         } catch { if (active) { setError("No se pudo acceder a la copia local. Los datos se conservaron."); setLoading(false); } return; }
-      }
-      if (!localStorage.getItem(floorKey) && !remote?.initialized) {
-        const legacyOwnerKey = `${KEY}.legacy-owner`;
-        const legacyOwner = localStorage.getItem(legacyOwnerKey);
-        if ((!legacyOwner || legacyOwner === workspace) && workspaces.length <= 1) {
-          const previous = localStorage.getItem(KEY), previousSectors = localStorage.getItem(SECTORS_KEY);
-          if (previous) {
-            localStorage.setItem(floorKey, previous); if (previousSectors) localStorage.setItem(sectorsKey, previousSectors);
-            localStorage.setItem(`${floorKey}.sector-numbers.v1`, "1"); localStorage.setItem(`${floorKey}.seed.128.v1`, "1");
-            localStorage.setItem(legacyOwnerKey, workspace);
-          }
-        }
       }
       const localTables = loadInitialFloor(floorKey, sectorsKey), localSectors = loadSectors(sectorsKey);
       let tables = localTables, sectors = localSectors;

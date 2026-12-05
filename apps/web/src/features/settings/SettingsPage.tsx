@@ -1,89 +1,65 @@
+import { useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { LoaderCircle, Save, Store } from "lucide-react";
+import { catalogClient } from "../catalog/catalogClient";
+import { CACHE_FRESH_MS } from "../cache/workspaceCache";
 import { OfflineTerminalSettings } from "./OfflineTerminalSettings";
-import type { FormEvent } from "react";
-import { ExternalLink, Instagram, LoaderCircle } from "lucide-react";
-import { business } from "../../config/business";
 
-type Props = {
-  userId: string;
-  saving: boolean;
-  onSubmit: (event: FormEvent) => void;
-};
-
-const fieldClass = "mb-[22px] flex flex-col gap-2 text-xs text-[#8d9981]";
-const inputClass = "w-full rounded-lg border border-[#e5eadc] bg-white p-2.5 text-xs text-[#516345]";
-
-export function SettingsPage({ userId, saving, onSubmit }: Props) {
-  return (
-    <>
-    <section className="panel !max-w-[650px]">
-      <h2>La identidad de tu local</h2>
-      <p className="!mt-2.5 !mb-[25px]">Datos principales de Carmela.</p>
-      <form onSubmit={onSubmit}>
-        <label className={fieldClass}>
-          Nombre del local
-          <input className={inputClass} defaultValue={business.name} required />
-        </label>
-        <div className={fieldClass}>
-          <span>Dirección</span>
-          <a
-            className="flex items-center justify-between gap-[15px] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-[13px] py-3 !text-inherit hover:border-[#c52f704d] in-data-[theme=dark]:border-[#3a3537] in-data-[theme=dark]:bg-[#1f1d1e] in-data-[theme=dark]:!text-[#f0ecee]"
-            href={business.mapsUrl}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Abrir dirección de Carmela en Google Maps"
-          >
-            <span>
-              <strong className="block text-[11px]">{business.address}</strong>
-              <small className="mt-1 block text-[9px] text-[var(--muted)]">{business.addressRegion}</small>
-            </span>
-            <ExternalLink size={16} className="text-[var(--brand)]" />
-          </a>
-          <small className="text-[8px] text-[var(--muted)]">
-            Dirección vinculada con Google Maps.
-          </small>
-        </div>
-        <label className={fieldClass}>
-          Horario de atención
-          <input
-            className={inputClass}
-            defaultValue="Lun., mié., jue., vie. y sáb. · 08:00–20:00 · Dom. 12:00–20:00 · Mar. cerrado"
-            required
-          />
-        </label>
-        <div className={fieldClass}>
-          <span>Instagram</span>
-          <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[10px] border border-[var(--border)] bg-white px-[11px] text-[#a29294] in-data-[theme=dark]:border-[#3a3537] in-data-[theme=dark]:bg-[#1f1d1e] in-data-[theme=dark]:text-[#f0ecee]">
-            <Instagram size={17} />
-            <input
-              className="w-full !border-0 !bg-transparent !px-0 !py-[11px] text-xs !text-inherit"
-              aria-label="Instagram"
-              defaultValue={business.instagram}
-              required
-            />
-            <a
-              className="grid place-items-center p-1 !text-[var(--brand)]"
-              href={business.instagramUrl}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Abrir Instagram de Carmela"
-            >
-              <ExternalLink size={16} />
-            </a>
-          </div>
-        </div>
-        <button className="button primary" disabled={saving}>
-          {saving ? (
-            <>
-              <LoaderCircle className="spinner" size={16} />{" "}
-              Guardando…
-            </>
-          ) : (
-            "Guardar cambios"
-          )}
-        </button>
-      </form>
-    </section>
-    <OfflineTerminalSettings userId={userId} />
-    </>
-  );
+type Settings = { name: string; address: string; hours: string; instagram: string; version: number };
+async function request(workspace: string, init?: RequestInit): Promise<Settings> {
+  const response = await fetch(`/api/workspaces/${encodeURIComponent(workspace)}/settings`, { credentials: "same-origin", cache: "no-store", ...init });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(body?.error || "No se pudieron cargar los datos del local.");
+  }
+  return response.json() as Promise<Settings>;
+}
+function BusinessForm({ userId, workspace }: { userId: string; workspace: string }) {
+  const client = useQueryClient();
+  const [draft, setDraft] = useState<Settings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const query = useQuery({ queryKey: ["business-settings", userId, workspace], queryFn: () => request(workspace), staleTime: CACHE_FRESH_MS });
+  const values = draft ?? query.data;
+  const change = (field: keyof Omit<Settings, "version">, value: string) => { if (values) { setDraft({ ...values, [field]: value }); setMessage(""); setError(""); } };
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!values || busy) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const saved = await request(workspace, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) });
+      client.setQueryData(["business-settings", userId, workspace], saved); setDraft(null); setMessage("Cambios guardados.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar. Intentá nuevamente."); }
+    finally { setBusy(false); }
+  };
+  return <section className="flex gap-3 pb-5" aria-labelledby="business-settings-title">
+    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--bg)] text-[var(--muted)]"><Store size={17} aria-hidden="true" /></span>
+    <div className="min-w-0 flex-1"><h2 id="business-settings-title" className="text-sm font-semibold">Datos del local</h2>
+      {query.isPending && <p role="status" className="mt-3 text-xs">Cargando datos…</p>}
+      {query.isError && <p role="alert" className="mt-3 text-xs">No se pudieron cargar los datos. <button type="button" className="underline" onClick={() => void query.refetch()}>Reintentar</button></p>}
+      {values && <form onSubmit={event => void save(event)} className="mt-4 grid gap-3">
+        <label className="field">Nombre del local<input required maxLength={120} value={values.name} onChange={event => change("name", event.target.value)} /></label>
+        <label className="field">Dirección<input maxLength={240} value={values.address} onChange={event => change("address", event.target.value)} placeholder="Ej. Av. Vélez Sarsfield 457" /></label>
+        <label className="field">Horario de atención<input maxLength={500} value={values.hours} onChange={event => change("hours", event.target.value)} placeholder="Ej. Lunes a sábado, 8 a 20 h" /></label>
+        <label className="field">Instagram<input maxLength={30} value={values.instagram} onChange={event => change("instagram", event.target.value)} placeholder="Ej. carmela.salumeria" /></label>
+        {error && <p role="alert" className="text-xs text-red-500">{error}</p>}{message && <p role="status" className="text-xs">{message}</p>}
+        <button type="submit" className="button primary w-fit" disabled={busy || !draft}>{busy ? <LoaderCircle className="spinner" size={15}/> : <Save size={15}/>} {busy ? "Guardando…" : "Guardar cambios"}</button>
+      </form>}
+    </div>
+  </section>;
+}
+export function SettingsPage({ userId }: { userId: string }) {
+  const { data, isPending, isError, refetch } = useQuery({ queryKey: ["workspaces", userId], queryFn: catalogClient.workspaces, staleTime: CACHE_FRESH_MS });
+  const active = data?.filter(item => item.status === "active") ?? [];
+  const [selected, setSelected] = useState("");
+  const workspace = active.length === 1 ? active[0].id : active.find(item => item.id === selected)?.id ?? "";
+  return <div className="divide-y divide-[var(--border)]">
+    {isPending && <p role="status" className="pb-5 text-xs">Cargando cafetería…</p>}
+    {isError && <p role="alert" className="pb-5 text-xs">No se pudieron cargar las cafeterías. <button type="button" className="underline" onClick={() => void refetch()}>Reintentar</button></p>}
+    {!isPending && !isError && !active.length && <p className="pb-5 text-xs">No hay una cafetería activa vinculada a esta cuenta.</p>}
+    {active.length > 1 && <label className="field pb-4">Cafetería<select value={workspace} onChange={event => setSelected(event.target.value)}><option value="">Seleccioná una cafetería</option>{active.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+    {workspace && <BusinessForm key={workspace} userId={userId} workspace={workspace}/>}
+    <OfflineTerminalSettings userId={userId}/>
+  </div>;
 }

@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, CalendarDays, ReceiptText, UsersRound, Wallet, ChartNoAxesCombined } from "lucide-react";
 import { money, type Product } from "../../data";
-import { loadSales } from "../../stores/sales";
 import { DetailedSalesReport } from "./DetailedSalesReport";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -36,11 +35,6 @@ export function SalesReports({ products, userId }: { products: Product[]; userId
       if (!workspace) throw new Error("Seleccioná una cafetería en el punto de venta para consultar sus reportes.");
       const from = new Date(); from.setHours(0, 0, 0, 0);
       const to = new Date(from); to.setDate(to.getDate() + 1);
-      if (workspace.storageMode === "legacy") {
-        const sales = loadSales().filter((sale) => new Date(sale.closedAt) >= from && new Date(sale.closedAt) < to);
-        if (active) setSummary({ total: sales.reduce((sum, sale) => sum + sale.total, 0), count: sales.length, covers: sales.reduce((sum, sale) => sum + sale.guests, 0), local: true });
-        return;
-      }
       if (workspace.storageMode !== "shared") throw new Error("No se pudo determinar el origen del resumen.");
       const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
       cacheKey = ["sales-summary", userId, workspace.id, from.toISOString()] as const;

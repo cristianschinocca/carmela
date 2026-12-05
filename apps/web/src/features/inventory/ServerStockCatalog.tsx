@@ -1,16 +1,18 @@
+import { Suppliers } from "../../stock/components/Suppliers";
 import { CACHE_FRESH_MS, cachedSingleWorkspace, invalidateWorkspaceViews, loadWorkspaces } from "../cache/workspaceCache";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Product } from "../../data";
 import { Ingredients } from "../../stock/components/Ingredients";
 import { Recipes } from "../../stock/components/Recipes";
-import type { StockCatalog, Unit } from "../../stock/types";
+import type { StockCatalog, Unit, Supplier } from "../../stock/types";
 import { catalogClient, type CatalogWorkspace } from "../catalog/catalogClient";
 
-type Ingredient = { id: string; name: string; unit: Unit; quantity: string; minimum: string; version: number };
+type Ingredient = { id: string; name: string; unit: Unit; quantity: string; minimum: string; version: number; supplierIds?: string[] };
 type Recipe = { id: string; name: string; productId: string; version: number; ingredients: { ingredientId: string; quantity: string; unit: Unit }[] };
-type Data = { catalog: StockCatalog; products: Product[]; productIds: Map<number, string>; ingredients: Ingredient[]; recipes: Recipe[] };
-type Props = { userId: string; section: "insumos" | "recetas"; notify: (message: string) => void };
+type ServerSupplier = Supplier & { version: number };
+type Data = { suppliers: ServerSupplier[]; catalog: StockCatalog; products: Product[]; productIds: Map<number, string>; ingredients: Ingredient[]; recipes: Recipe[] };
+type Props = { userId: string; section: "insumos" | "recetas" | "proveedores"; notify: (message: string) => void };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...options });
@@ -24,16 +26,16 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 const pathFor = (id: string) => `/api/workspaces/${encodeURIComponent(id)}/inventory`;
 async function load(id: string): Promise<Data> {
   const base = pathFor(id);
-  const [ingredients, recipes, products, categories] = await Promise.all([
-    request<Ingredient[]>(`${base}/ingredients`), request<Recipe[]>(`${base}/recipes`), catalogClient.products(id), catalogClient.categories(id),
+  const [ingredients, recipes, products, categories, suppliers] = await Promise.all([
+    request<Ingredient[]>(`${base}/ingredients`), request<Recipe[]>(`${base}/recipes`), catalogClient.products(id), catalogClient.categories(id), request<ServerSupplier[]>(`${base}/suppliers`),
   ]);
   const productIds = new Map(products.map((product) => [product.legacyId, product.id]));
   const legacyIds = new Map(products.map((product) => [product.id, product.legacyId]));
   if (recipes.some((recipe) => !legacyIds.has(recipe.productId))) throw new Error("Una receta tiene un producto no disponible.");
   return {
-    ingredients, recipes, productIds,
+    ingredients, recipes, productIds, suppliers,
     products: products.map((product) => ({ id: product.legacyId, name: product.name, category: categories.find((c) => c.id === product.categoryId)?.name ?? "", description: product.description, price: product.price, image: product.image, available: product.available, onlineVisible: product.onlineVisible })),
-    catalog: { suppliers: [], ingredients: ingredients.map((item) => ({ ...item, quantity: Number(item.quantity), minimum: Number(item.minimum), supplierIds: [] })), recipes: recipes.map((item) => ({ id: item.id, name: item.name, productId: legacyIds.get(item.productId)!, ingredients: item.ingredients.map((line) => ({ ...line, quantity: Number(line.quantity) })) })) },
+    catalog: { suppliers, ingredients: ingredients.map((item) => ({ ...item, quantity: Number(item.quantity), minimum: Number(item.minimum), supplierIds: item.supplierIds ?? [] })), recipes: recipes.map((item) => ({ id: item.id, name: item.name, productId: legacyIds.get(item.productId)!, ingredients: item.ingredients.map((line) => ({ ...line, quantity: Number(line.quantity) })) })) },
   };
 }
 
@@ -73,20 +75,21 @@ export function ServerStockCatalog({ userId, section, notify }: Props) {
 
   const update = async (next: StockCatalog) => {
     if (!data || !workspace || loading || loadingWorkspaces || saving.current) return false;
-    const before = section === "insumos" ? data.catalog.ingredients : data.catalog.recipes;
-    const after = section === "insumos" ? next.ingredients : next.recipes;
+    const before = section === "insumos" ? data.catalog.ingredients : section === "proveedores" ? data.catalog.suppliers : data.catalog.recipes;
+    const after = section === "insumos" ? next.ingredients : section === "proveedores" ? next.suppliers : next.recipes;
     const removed = before.filter((item) => !after.some((candidate) => candidate.id === item.id));
     const changed = after.filter((item) => JSON.stringify(item) !== JSON.stringify(before.find((candidate) => candidate.id === item.id)));
     if (removed.length + changed.length !== 1) { setError("No se pudo identificar el cambio. Actualizá la vista."); return false; }
     const item = changed[0] ?? removed[0];
-    const previous = section === "insumos" ? data.ingredients.find((entry) => entry.id === item.id) : data.recipes.find((entry) => entry.id === item.id);
-    const endpoint = section === "insumos" ? "ingredients" : "recipes";
+    const previous = section === "insumos" ? data.ingredients.find((entry) => entry.id === item.id) : section === "proveedores" ? data.suppliers.find(entry => entry.id === item.id) : data.recipes.find((entry) => entry.id === item.id);
+    const endpoint = section === "insumos" ? "ingredients" : section === "proveedores" ? "suppliers" : "recipes";
     const target = `${pathFor(workspace)}/${endpoint}${previous ? `/${encodeURIComponent(item.id)}` : ""}`;
     let payload: unknown;
     if (removed.length) payload = { version: previous?.version };
+    else if (section === "proveedores") payload = { ...item, version: previous?.version };
     else if (section === "insumos") {
       const ingredient = next.ingredients.find((entry) => entry.id === item.id)!;
-      payload = { name: ingredient.name, unit: ingredient.unit, quantity: ingredient.quantity, minimum: ingredient.minimum, version: previous?.version };
+      payload = { name: ingredient.name, unit: ingredient.unit, quantity: ingredient.quantity, minimum: ingredient.minimum, supplierIds: ingredient.supplierIds, version: previous?.version };
     } else {
       const recipe = next.recipes.find((entry) => entry.id === item.id)!;
       const productId = data.productIds.get(recipe.productId);
@@ -107,10 +110,10 @@ export function ServerStockCatalog({ userId, section, notify }: Props) {
     } finally { saving.current = false; }
   };
   return <div className="grid gap-4">
-    <p className="text-sm text-[var(--muted)]">Insumos y recetas de la cafetería. Los proveedores y los descuentos por ventas aún se gestionan localmente.</p>
+    <p className="text-sm text-[var(--muted)]">Insumos, recetas y proveedores guardados en la cafetería.</p>
     {workspaces.length > 1 && <label>Cafetería <select aria-label="Cafetería" value={workspace} onChange={(event) => { setData(null); setWorkspace(event.target.value); }}><option value="">Seleccionar cafetería</option>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
     {(loading || loadingWorkspaces) && !data && <p role="status">Cargando…</p>}
     {error && <p role="alert">{error} <button type="button" className="button" onClick={() => setRevision((value) => value + 1)}>Actualizar</button></p>}
-    {data && <div inert={loading || loadingWorkspaces || undefined}>{section === "insumos" ? <Ingredients catalog={data.catalog} update={update} notify={notify} /> : <Recipes catalog={data.catalog} products={data.products} update={update} notify={notify} server />}</div>}
+    {data && <div inert={loading || loadingWorkspaces || undefined}>{section === "proveedores" ? <Suppliers catalog={data.catalog} update={update} notify={notify} /> : section === "insumos" ? <Ingredients catalog={data.catalog} update={update} notify={notify} /> : <Recipes catalog={data.catalog} products={data.products} update={update} notify={notify} server />}</div>}
   </div>;
 }
