@@ -16,11 +16,12 @@ import { workspaceStorageSelector } from "./db/workspaceStorage.js";
 import { createSharedWorkspaceRoutes } from "./db/sharedWorkspaceRoutes.js";
 import { isTrustedAdminOrigin } from "./admin/origin.js";
 import { publicMenuRoutes } from "./settings/publicMenu.js";
+import { requireAuthClientIp } from "./auth/ingress.js";
 
 const app = express();
 app.disable("x-powered-by");
 app.get("/api/health", (_request, response) => response.json({ ok: true }));
-app.all("/api/auth/*splat", toNodeHandler(auth));
+app.all("/api/auth/*splat", requireAuthClientIp(process.env.NODE_ENV === "production", config.authTrustedProxyIps), toNodeHandler(auth));
 app.use(express.json({ limit: "100kb" }));
 app.use("/api/admin", adminAccounts);
 app.use("/api/public/menu", publicMenuRoutes());

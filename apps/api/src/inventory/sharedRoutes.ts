@@ -85,7 +85,7 @@ export function createSharedInventoryRoutes(deps: Dependencies) {
   });
   const write = <T>(res: Response, work: (tx: Prisma.TransactionClient, workspaceId: string) => Promise<T>) => {
     const workspaceId = res.locals.workspace as string;
-    return withSharedWorkspace(centralDb, res.locals.actor as string, workspaceId, ["owner"], async (tx) => {
+    return withSharedWorkspace(centralDb, res.locals.actor as string, workspaceId, ["owner", "manager", "staff"], async (tx) => {
       if (!await tx.sharedInventoryImport.findUnique({ where: { workspaceId } })) throw new InventoryNotReady("El inventario todavía no fue migrado.");
       return work(tx, workspaceId);
     });

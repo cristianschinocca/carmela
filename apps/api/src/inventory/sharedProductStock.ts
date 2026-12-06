@@ -5,7 +5,7 @@ import { StockConflict, type StockChange } from "./productStock.js";
 
 export async function applySharedProductStockChange(db: typeof centralDb, userId: string, workspaceId: string, input: StockChange) {
   const hash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
-  return withSharedWorkspace(db, userId, workspaceId, ["owner"], async (tx) => {
+  return withSharedWorkspace(db, userId, workspaceId, ["owner", "manager", "staff"], async (tx) => {
     if (!await tx.sharedInventoryImport.findUnique({ where: { workspaceId } })) throw new StockConflict("missing");
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`stock:${workspaceId}:${input.id}`}, 0))`;
     const previous = await tx.sharedProductStockMovement.findFirst({ where: { workspaceId, id: input.id } });

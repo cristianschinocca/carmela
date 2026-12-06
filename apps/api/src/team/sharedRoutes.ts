@@ -8,6 +8,7 @@ import { parseClock } from "./attendance.js";
 import { hashPin, parseEmployee, pinLookup } from "./employee.js";
 import { clockSharedEmployee, reconcileSharedClock } from "./sharedAttendance.js";
 import { verifySharedEmployeeCode } from "./sharedVerify.js";
+import { createEmployeeAccess } from "./employeeAccess.js";
 
 type Dependencies = { getSession: (cookie: string | undefined) => Promise<{ user: { id: string; banned?: boolean | null } } | null>; allowedOrigin: (origin: string | undefined) => boolean };
 const publicFields = { id: true, legacyId: true, name: true, role: true, active: true, pay: true, version: true, clockedIn: true, clockedInAt: true } as const;
@@ -42,7 +43,18 @@ export function createSharedTeamRoutes(deps: Dependencies) {
     try { const rows = await run(res, (tx, workspaceId) => tx.sharedEmployee.findMany({ where: { workspaceId, active: true, deletedAt: null }, select: { id: true, legacyId: true, name: true, role: true, clockedIn: true, clockedInAt: true }, orderBy: { name: "asc" } })); return res.json(rows.map(publicEmployee)); } catch (error) { return next(error); }
   });
   routes.get("/employees", async (_req, res, next) => {
-    try { const rows = await run(res, (tx, workspaceId) => tx.sharedEmployee.findMany({ where: { workspaceId, deletedAt: null }, select: publicFields, orderBy: [{ name: "asc" }, { id: "asc" }] })); return res.json(rows.map(publicEmployee)); } catch (error) { return next(error); }
+    try { const rows = await run(res, (tx, workspaceId) => tx.sharedEmployee.findMany({ where: { workspaceId, deletedAt: null }, select: { ...publicFields, membership: { select: { user: { select: { username: true } } } } }, orderBy: [{ name: "asc" }, { id: "asc" }] })); return res.json(rows.map(({ membership, ...row }) => ({ ...publicEmployee(row), username: membership?.user.username ?? null }))); } catch (error) { return next(error); }
+  });
+  routes.post("/employees/:id/access", async (req, res, next) => {
+    const { username, password } = req.body ?? {};
+    if (!validId(req.params.id) || typeof username !== "string" || typeof password !== "string") return res.sendStatus(400);
+    try {
+      const created = await createEmployeeAccess(res.locals.actor, res.locals.workspace, req.params.id, username.trim(), password);
+      return created ? res.status(201).json(created) : res.status(400).json({ error: "Revisá el usuario, la contraseña y que el empleado sea cajero o encargado activo." });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2002") return res.status(409).json({ error: "El usuario ya existe o el empleado ya tiene acceso." });
+      return next(error);
+    }
   });
   routes.post("/employees", async (req, res, next) => {
     const input = parseEmployee(req.body, true); if (!input?.pin) return res.status(400).json({ error: "Revisá los datos y el código del empleado." });
@@ -64,7 +76,16 @@ export function createSharedTeamRoutes(deps: Dependencies) {
     try {
       const result = await run(res, async (tx, workspaceId) => {
         const pinData = input.pin ? { pinHash: await hashPin(input.pin), pinLookup: pinLookup(input.pin, workspaceId) } : {};
-        return tx.sharedEmployee.updateMany({ where: { workspaceId, id: req.params.id, version, deletedAt: null, ...(input.active ? {} : { clockedIn: false }) }, data: { name: input.name, role: input.role, active: input.active, pay: input.pay ?? Prisma.DbNull, ...pinData, version: { increment: 1 } } });
+        const updated = await tx.sharedEmployee.updateMany({ where: { workspaceId, id: req.params.id, version, deletedAt: null, ...(input.active ? {} : { clockedIn: false }) }, data: { name: input.name, role: input.role, active: input.active, pay: input.pay ?? Prisma.DbNull, ...pinData, version: { increment: 1 } } });
+        if (updated.count) {
+          const membership = await tx.workspaceMembership.findUnique({ where: { workspaceId_employeeId: { workspaceId, employeeId: req.params.id } }, select: { userId: true, role: true } });
+          const role = input.role === "Cajero" ? "staff" : input.role === "Encargado" ? "manager" : null;
+          if (membership && (!input.active || !role || membership.role !== role)) {
+            if (role && membership.role !== role) await tx.workspaceMembership.update({ where: { workspaceId_employeeId: { workspaceId, employeeId: req.params.id } }, data: { role } });
+            await tx.session.deleteMany({ where: { userId: membership.userId } });
+          }
+        }
+        return updated;
       });
       return result.count ? res.sendStatus(204) : res.status(409).json({ error: "El empleado cambió, ya no existe o está en turno. Registrá su salida y actualizá antes de guardar." });
     } catch (error) { return next(error); }
@@ -72,7 +93,14 @@ export function createSharedTeamRoutes(deps: Dependencies) {
   routes.delete("/employees/:id", async (req, res, next) => {
     if (!validId(req.params.id) || !versionValid(req.body?.version)) return res.sendStatus(400);
     try {
-      const result = await run(res, (tx, workspaceId) => tx.sharedEmployee.updateMany({ where: { workspaceId, id: req.params.id, version: req.body.version, deletedAt: null, clockedIn: false }, data: { active: false, deletedAt: new Date(), pinHash: "archived", pinLookup: null, version: { increment: 1 } } }));
+      const result = await run(res, async (tx, workspaceId) => {
+        const updated = await tx.sharedEmployee.updateMany({ where: { workspaceId, id: req.params.id, version: req.body.version, deletedAt: null, clockedIn: false }, data: { active: false, deletedAt: new Date(), pinHash: "archived", pinLookup: null, version: { increment: 1 } } });
+        if (updated.count) {
+          const membership = await tx.workspaceMembership.findUnique({ where: { workspaceId_employeeId: { workspaceId, employeeId: req.params.id } }, select: { userId: true } });
+          if (membership) await tx.session.deleteMany({ where: { userId: membership.userId } });
+        }
+        return updated;
+      });
       return result.count ? res.sendStatus(204) : res.status(409).json({ error: "El empleado cambió, ya no existe o está en turno. Registrá su salida antes de eliminarlo." });
     } catch (error) { return next(error); }
   });

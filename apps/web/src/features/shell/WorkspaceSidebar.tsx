@@ -39,18 +39,18 @@ export function WorkspaceSidebar({ onSectionIntent, side, profileOpen, setProfil
         <DropdownMenuTrigger asChild>
           <button type="button" className="workspace profile-workspace">
             <div className="avatar">{sessionMember.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</div>
-            <span><strong>{sessionMember.name}</strong><small>{sessionMember.email}</small></span>
+            <span><strong>{sessionMember.name}</strong><small>{sessionMember.username || sessionMember.email}</small></span>
             <ChevronDown size={15} />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={6} className="!z-[100] w-[var(--radix-dropdown-menu-trigger-width)] !rounded-xl !border-[var(--border)] !bg-[var(--surface)] !p-1.5 !text-[var(--text)] shadow-lg">
-          {!offlineMode && !isSuperadmin(sessionMember) && <DropdownMenuItem className="!min-h-10 !cursor-pointer !rounded-lg !px-3 !text-xs focus:!bg-[var(--brand-soft)] focus:!text-[var(--text)]" onSelect={openSettings}><Settings size={15} />Configuración</DropdownMenuItem>}
+          {!offlineMode && !isSuperadmin(sessionMember) && !sessionMember.username && <DropdownMenuItem className="!min-h-10 !cursor-pointer !rounded-lg !px-3 !text-xs focus:!bg-[var(--brand-soft)] focus:!text-[var(--text)]" onSelect={openSettings}><Settings size={15} />Configuración</DropdownMenuItem>}
           <DropdownMenuItem className={`!min-h-10 !cursor-pointer !rounded-lg !px-3 !text-xs ${isSuperadmin(sessionMember) ? "!text-[var(--text)] focus:!bg-neutral-500/15 focus:!text-[var(--text)]" : "!text-[var(--brand)] focus:!bg-[var(--brand-soft)] focus:!text-[var(--brand)]"}`} onSelect={logout}><LogOut size={15} />Cerrar sesión</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <span className="nav-label">{offlineMode ? "SIN CONEXIÓN" : isSuperadmin(sessionMember) ? "ADMINISTRACIÓN" : "TU ESPACIO DE TRABAJO"}</span>
       <nav>
-        {!isSuperadmin(sessionMember) && (offlineMode ? nav.filter(([label]) => label === "Punto de venta") : nav).map(([label, Icon]) => (
+        {!isSuperadmin(sessionMember) && (offlineMode ? nav.filter(([label]) => label === "Punto de venta") : sessionMember.username ? nav.filter(([label]) => ["Productos", "Stock", "Menú digital"].includes(label)) : nav).map(([label, Icon]) => (
           <motion.button
             layout
             whileTap={press}

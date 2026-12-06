@@ -92,6 +92,7 @@ export function App() {
         if (active) {
           setSessionMember(data?.user ?? null);
           if (isSuperadmin(data?.user ?? null)) setPage("Superadmin");
+          else if (data?.user?.username) setPage("Productos");
         }
       }).catch(() => {
         if (active) setSessionMember(null);
@@ -122,6 +123,7 @@ export function App() {
   const go = (p: string) => {
     if (offlineMode && p !== "Punto de venta") return;
     if (isSuperadmin(sessionMember) && p !== "Superadmin") return;
+    if (sessionMember?.username && !["Productos", "Stock", "Menú digital"].includes(p)) return;
     if (p === "Superadmin" && !isSuperadmin(sessionMember)) return;
     setPage(p);
     setSide(false);
@@ -131,7 +133,7 @@ export function App() {
     if (sessionMember?.id !== user.id) { void queryClient.cancelQueries(); queryClient.clear(); }
     setSessionMember(user);
     setOfflineMode(offline);
-    setPage(offline ? "Punto de venta" : isSuperadmin(user) ? "Superadmin" : "Resumen");
+    setPage(offline ? "Punto de venta" : isSuperadmin(user) ? "Superadmin" : user.username ? "Productos" : "Resumen");
   };
   const logout = async () => {
     try {
@@ -331,7 +333,7 @@ export function App() {
               </main>
             </div>
               </div>
-            {!offlineMode && !isSuperadmin(sessionMember) && <aside className="workspace-utility-rail" aria-label="Panel lateral de opciones">
+            {!offlineMode && !isSuperadmin(sessionMember) && !sessionMember?.username && <aside className="workspace-utility-rail" aria-label="Panel lateral de opciones">
               <StockAlerts products={products} stock={stock} onOpenStock={() => go("Stock")} />
               <div className="utility-rail-divider" role="separator" />
               <button className="utility-rail-button" aria-label="Abrir caja" aria-pressed={cashOpen && cashMode === "movements"} title="Caja" onClick={() => { setCashMode("movements"); setCashOpen(true); }}><Wallet size={19} /></button>
@@ -343,7 +345,7 @@ export function App() {
       </AnimatePresence>
       <PaidTablesDialog userId={sessionMember?.id ?? ""} open={salesOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setSalesOpen(false)} />
       <ConnectedCashRegister key={sessionMember?.id ?? ""} mode={cashMode} userId={sessionMember?.id ?? ""} open={cashOpen && !publicView && Boolean(sessionMember) && !isSuperadmin(sessionMember)} onClose={() => setCashOpen(false)} />
-      <Dialog.Root open={settingsOpen && !publicView && !!sessionMember && !offlineMode && !isSuperadmin(sessionMember)} onOpenChange={setSettingsOpen}>
+      <Dialog.Root open={settingsOpen && !publicView && !!sessionMember && !offlineMode && !isSuperadmin(sessionMember) && !sessionMember.username} onOpenChange={setSettingsOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm" />
           <Dialog.Content data-settings-dialog="" className="fixed left-1/2 top-1/2 z-[121] flex max-h-[calc(100dvh-24px)] w-[min(680px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl outline-none">

@@ -33,15 +33,19 @@ export function LoginForm({ onLogin, adminOnly = false }: { onLogin: (user: Sess
         setError("root.credentials", { message: "El acceso de administración requiere conexión a Internet." });
         return;
       }
+      if (!email.includes("@")) {
+        setError("root.credentials", { message: "El acceso de empleado requiere conexión a Internet." });
+        return;
+      }
       const user = await unlockOfflineAccess(email, password);
       if (user) onLogin(user, true);
       else setError("root.credentials", { message: "Sin conexión. Iniciá sesión online una vez en este dispositivo para habilitar el POS sin Internet, o revisá tus datos." });
       return;
     }
     try {
-      const result = await authClient.signIn.email({ email, password });
+      const result = email.includes("@") ? await authClient.signIn.email({ email, password }) : await authClient.signIn.username({ username: email, password });
       if (result.error) {
-        setError("root.credentials", { message: "No pudimos iniciar sesión. Revisá el correo y la contraseña." });
+        setError("root.credentials", { message: "No pudimos iniciar sesión. Revisá tus datos." });
         return;
       }
       const session = await authClient.getSession();
@@ -58,13 +62,17 @@ export function LoginForm({ onLogin, adminOnly = false }: { onLogin: (user: Sess
         return;
       }
       clearPendingSignOut();
-      if (!adminOnly) {
+      if (!adminOnly && !session.data.user.username) {
         try { await saveOfflineAccess(email, password, session.data.user); } catch { /* El login online sigue disponible si el navegador bloquea el almacenamiento. */ }
       }
       onLogin(session.data.user);
     } catch {
       if (adminOnly) {
         setError("root.credentials", { message: "No pudimos conectar con el servidor. Intentá nuevamente cuando haya conexión." });
+        return;
+      }
+      if (!email.includes("@")) {
+        setError("root.credentials", { message: "El acceso de empleado requiere conexión a Internet." });
         return;
       }
       const user = await unlockOfflineAccess(email, password);
@@ -77,13 +85,13 @@ export function LoginForm({ onLogin, adminOnly = false }: { onLogin: (user: Sess
     <>
       <form onSubmit={handleSubmit(submit)} className="mt-7 grid gap-5" noValidate>
         <div className="grid gap-2">
-          <Label htmlFor="login-email" className={`!text-[13px] !font-semibold ${adminOnly ? "!text-[#27272a]" : "!text-[#393235]"}`}>Correo electrónico</Label>
+          <Label htmlFor="login-email" className={`!text-[13px] !font-semibold ${adminOnly ? "!text-[#27272a]" : "!text-[#393235]"}`}>{adminOnly ? "Correo electrónico" : "Usuario o correo electrónico"}</Label>
           <div className={adminOnly ? adminInputWrapClass : inputWrapClass} data-invalid={Boolean(errors.email || errors.root?.credentials)}>
             <Input
               id="login-email"
-              type="email"
+              type={adminOnly ? "email" : "text"}
               autoComplete="username"
-              placeholder={adminOnly ? "Correo de administrador" : "nombre@tucafe.com"}
+              placeholder={adminOnly ? "Correo de administrador" : "usuario.cafeteria o correo"}
               className={`${inputClass} ${adminOnly ? "!text-[#18181b] placeholder:!text-[#71717a]" : ""}`}
               aria-invalid={Boolean(errors.email || errors.root?.credentials)}
               aria-describedby={errors.email ? "login-email-error" : errors.root?.credentials ? "login-error" : undefined}

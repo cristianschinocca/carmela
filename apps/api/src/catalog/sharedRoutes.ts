@@ -50,7 +50,7 @@ export function createSharedCatalogRoutes(deps: Dependencies) {
     if (!data) return res.status(400).json({ error: "Datos de producto inválidos." });
     try {
       const workspaceId = res.locals.workspace as string;
-      const product = await withSharedWorkspace(centralDb, res.locals.actor as string, workspaceId, ["owner"], async (tx) => {
+      const product = await withSharedWorkspace(centralDb, res.locals.actor as string, workspaceId, ["owner", "manager", "staff"], async (tx) => {
         const rows = await tx.$queryRaw<Array<{ next_legacy_id: bigint | null }>>`SELECT next_legacy_id FROM shared_catalog_imports WHERE workspace_id = ${workspaceId} FOR UPDATE`;
         const id = rows[0]?.next_legacy_id;
         if (id == null || id > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogNotReady("La secuencia del catálogo requiere revisión antes de crear productos.");
@@ -65,7 +65,7 @@ export function createSharedCatalogRoutes(deps: Dependencies) {
   // Todas las escrituras comparten este bloqueo por cafetería, incluido el alta.
   const write = <T>(res: Response, work: (tx: Prisma.TransactionClient, workspaceId: string) => Promise<T>) => {
     const workspaceId = res.locals.workspace as string;
-    return withSharedWorkspace(centralDb, res.locals.actor as string, workspaceId, ["owner"], async (tx) => {
+    return withSharedWorkspace(centralDb, res.locals.actor as string, workspaceId, ["owner", "manager", "staff"], async (tx) => {
       const rows = await tx.$queryRaw<Array<{ workspace_id: string }>>`SELECT workspace_id FROM shared_catalog_imports WHERE workspace_id = ${workspaceId} FOR UPDATE`;
       if (!rows.length) throw new CatalogNotReady("El catálogo compartido todavía no está preparado.");
       return work(tx, workspaceId);

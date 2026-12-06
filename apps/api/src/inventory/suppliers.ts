@@ -35,7 +35,7 @@ supplierRoutes.post("/suppliers", async (req, res, next) => {
   const input = parseSupplier(req.body);
   if (!input || !validId(req.body.id)) return res.status(400).json({ error: "Datos de proveedor inválidos." });
   try {
-    const saved = await withSharedWorkspace(centralDb, res.locals.actor, res.locals.workspace, ["owner"], tx => tx.sharedSupplier.create({ data: { ...input, id: req.body.id, workspaceId: res.locals.workspace } }));
+    const saved = await withSharedWorkspace(centralDb, res.locals.actor, res.locals.workspace, ["owner", "manager", "staff"], tx => tx.sharedSupplier.create({ data: { ...input, id: req.body.id, workspaceId: res.locals.workspace } }));
     const { workspaceId: _workspace, ...supplier } = saved;
     return res.status(201).json(supplier);
   } catch (error) { return next(error); }
@@ -44,7 +44,7 @@ supplierRoutes.put("/suppliers/:id", async (req, res, next) => {
   const input = parseSupplier(req.body);
   if (!input || !validId(req.params.id) || !versionValid(req.body.version)) return res.status(400).json({ error: "Datos de proveedor inválidos." });
   try {
-    const result = await withSharedWorkspace(centralDb, res.locals.actor, res.locals.workspace, ["owner"], tx => tx.sharedSupplier.updateMany({ where: { workspaceId: res.locals.workspace, id: req.params.id as string, version: req.body.version }, data: { ...input, version: { increment: 1 } } }));
+    const result = await withSharedWorkspace(centralDb, res.locals.actor, res.locals.workspace, ["owner", "manager", "staff"], tx => tx.sharedSupplier.updateMany({ where: { workspaceId: res.locals.workspace, id: req.params.id as string, version: req.body.version }, data: { ...input, version: { increment: 1 } } }));
     if (!result.count) throw new SupplierConflict("El proveedor cambió o ya no está disponible. Actualizá la vista.");
     return res.sendStatus(204);
   } catch (error) { return next(error); }
@@ -52,7 +52,7 @@ supplierRoutes.put("/suppliers/:id", async (req, res, next) => {
 supplierRoutes.delete("/suppliers/:id", async (req, res, next) => {
   if (!validId(req.params.id) || !versionValid(req.body?.version)) return res.status(400).json({ error: "Proveedor inválido." });
   try {
-    const result = await withSharedWorkspace(centralDb, res.locals.actor, res.locals.workspace, ["owner"], tx => tx.sharedSupplier.deleteMany({ where: { workspaceId: res.locals.workspace, id: req.params.id as string, version: req.body.version } }));
+    const result = await withSharedWorkspace(centralDb, res.locals.actor, res.locals.workspace, ["owner", "manager", "staff"], tx => tx.sharedSupplier.deleteMany({ where: { workspaceId: res.locals.workspace, id: req.params.id as string, version: req.body.version } }));
     if (!result.count) throw new SupplierConflict("El proveedor cambió o ya no está disponible. Actualizá la vista.");
     return res.sendStatus(204);
   } catch (error) { return next(error); }

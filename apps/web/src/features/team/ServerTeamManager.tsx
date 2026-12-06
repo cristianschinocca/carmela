@@ -4,8 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { TeamManager } from "../../components/team/TeamManager";
 import type { TeamMember, TeamPay, TeamRole } from "../../stores/team";
 import type { CatalogWorkspace } from "../catalog/catalogClient";
+import { EmployeeAccessForm } from "./EmployeeAccessForm";
 
-type Employee = { id: string; legacyId: number; name: string; role: TeamRole; active: boolean; pay: TeamPay | null; version: number; clockedIn: boolean; clockedInAt: string | null };
+type Employee = { id: string; legacyId: number; name: string; role: TeamRole; active: boolean; pay: TeamPay | null; version: number; clockedIn: boolean; clockedInAt: string | null; username?: string | null };
 const base = (workspace: string) => `/api/workspaces/${encodeURIComponent(workspace)}/team/employees`;
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...options });
@@ -91,5 +92,6 @@ export function ServerTeamManager({ userId }: { userId: string }) {
       {(loading || loadingWorkspaces) && !employees && <p role="status">Cargando equipo…</p>}
       {error && <p role="alert">{error} <button type="button" className="button" onClick={() => setRevision((value) => value + 1)}>Actualizar</button></p>}
       {employees && <div inert={loading || loadingWorkspaces || undefined}><TeamManager remote={{ members, save, remove }} /></div>}
+      {employees && workspace && <EmployeeAccessForm employees={employees} workspace={workspace} onCreated={() => { queryClient.removeQueries({ queryKey: ["team", userId, workspace], exact: true }); setRevision((value) => value + 1); }} />}
   </div>;
 }

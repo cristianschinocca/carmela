@@ -49,6 +49,22 @@ test("una conexión privilegiada no puede ejecutar operaciones compartidas", { s
   await assert.rejects(withSharedWorkspace(centralDb, "shared-user-a", "shared-cafe-a", ["owner"], async () => undefined), SharedWorkspaceAccessError);
 });
 
-test("el acceso falla si las políticas RLS no están activas", { skip: process.env.SHARED_EXPECT_MISCONFIG !== "1" }, async () => {
+test("la vinculación de cuentas a empleados respeta la cafetería y es única", { skip: !enabled }, async () => {
+  const userA = randomUUID(), userB = randomUUID(), employee = randomUUID();
+  try {
+    await centralDb.user.createMany({ data: [userA, userB].map((id) => ({ id, name: "Prueba", email: `${id}@example.test`, emailVerified: false })) });
+    await withSharedWorkspace(centralDb, "shared-user-a", "shared-cafe-a", ["owner"], (tx) => tx.sharedEmployee.create({ data: {
+      id: employee, workspaceId: "shared-cafe-a", legacyId: 999999, name: "Prueba", role: "Cajero", pinHash: "test",
+    } }));
+    await assert.rejects(centralDb.workspaceMembership.create({ data: { workspaceId: "shared-cafe-b", userId: userA, role: "staff", employeeId: employee } }));
+    await centralDb.workspaceMembership.create({ data: { workspaceId: "shared-cafe-a", userId: userA, role: "staff", employeeId: employee } });
+    await assert.rejects(centralDb.workspaceMembership.create({ data: { workspaceId: "shared-cafe-a", userId: userB, role: "staff", employeeId: employee } }));
+  } finally {
+    await centralDb.user.deleteMany({ where: { id: { in: [userA, userB] } } });
+    await withSharedWorkspace(centralDb, "shared-user-a", "shared-cafe-a", ["owner"], (tx) => tx.sharedEmployee.deleteMany({ where: { id: employee } }));
+  }
+});
+
+test("el acceso falla si las políticas RLS faltan, cambian o incluyen políticas adicionales", { skip: process.env.SHARED_EXPECT_MISCONFIG !== "1" }, async () => {
   await assert.rejects(withSharedWorkspace(centralDb, "shared-user-a", "shared-cafe-a", ["owner"], async () => undefined), SharedWorkspaceAccessError);
 });
