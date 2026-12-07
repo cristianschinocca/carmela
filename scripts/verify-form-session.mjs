@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { chromium } from '@playwright/test';
+
+const browser = await chromium.launch();
+try {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
+  const user = { id: 'u', name: 'Usuario', email: 'u@test.com', role: 'user' };
+  let current = user;
+  let workspaces = [{ id: 'cafe', name: 'Café', status: 'active' }];
+  await context.route('**/api/auth/get-session', r => r.fulfill({ json: current ? { user: current, session: { id: 's', userId: current.id, expiresAt: '2099-01-01T00:00:00.000Z' } } : null }));
+  await context.route('**/api/auth/sign-out', r => { current = null; return r.fulfill({ json: { success: true } }); });
+  await context.route('**/api/workspaces', r => r.fulfill({ json: workspaces }));
+  await context.route('**/api/workspaces/cafe/settings', r => r.fulfill({ json: r.request().method() === 'PUT' ? r.request().postDataJSON() : { name: 'Café', address: '', hours: '', instagram: '', version: 1 } }));
+  const first = await context.newPage(), second = await context.newPage();
+  first.setDefaultTimeout(8000); second.setDefaultTimeout(8000);
+  const base = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5174/';
+  await first.goto(base); await second.goto(base);
+  await first.getByRole('button', { name: /Usuario/ }).first().click();
+  await first.getByRole('menuitem', { name: 'Configuración' }).click();
+  const name = first.getByLabel('Nombre del local');
+  await name.fill('Edición pendiente');
+  await second.getByRole('button', { name: /Usuario/ }).first().click();
+  await second.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+  const blocked = first.getByRole('dialog', { name: 'La sesión cambió en otra pestaña' });
+  await blocked.getByText(/formulario sin guardar/).waitFor();
+  current = { ...user, id: 'otro' };
+  await blocked.getByRole('button', { name: 'Verificar cuenta anterior' }).click();
+  await blocked.getByText(/cuenta anterior en otra pestaña/).waitFor();
+  current = user;
+  workspaces = [];
+  await blocked.getByRole('button', { name: 'Verificar cuenta anterior' }).click();
+  await blocked.getByText(/cuenta anterior en otra pestaña/).waitFor();
+  workspaces = [{ id: 'cafe', name: 'Café', status: 'active' }];
+  await blocked.getByRole('button', { name: 'Verificar cuenta anterior' }).click();
+  await blocked.waitFor({ state: 'hidden' });
+  assert.equal(await name.inputValue(), 'Edición pendiente');
+  await first.getByRole('button', { name: 'Guardar cambios' }).click();
+  await first.getByText('Cambios guardados.').waitFor();
+  await second.evaluate(() => localStorage.setItem('mistro.auth.session-change', crypto.randomUUID()));
+  await first.getByRole('heading', { name: 'Iniciá sesión' }).waitFor();
+  assert.equal(await first.evaluate(() => JSON.stringify(localStorage).includes('Edición pendiente')), false);
+  console.log('Formularios: protección, verificación de identidad y guardado confirmado OK');
+  await context.close();
+} finally { await browser.close(); }

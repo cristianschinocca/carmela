@@ -36,7 +36,9 @@ test("las solicitudes HTTP no pueden elevar ni cambiar roles de cuentas", { skip
       assert.equal((await request("/admin/create-user", { name: "Intruso", email: `other-${suffix}@example.test`, password, role: "admin" }, cookie)).status, 404);
       assert.equal((await request("/admin/remove-user", { userId: user.user.id }, cookie)).status, 404);
     }
-    assert.equal((await request("/admin/ban-user", { userId: admin.user.id }, userCookie)).status, 403);
+    assert.equal((await request("/admin/ban-user", { userId: admin.user.id }, userCookie)).status, 404);
+    assert.equal((await request("/admin/ban-user", { userId: admin.user.id }, adminCookie)).status, 404);
+    assert.equal((await request("/admin/unban-user", { userId: user.user.id }, adminCookie)).status, 404);
     assert.equal((await centralDb.user.findUniqueOrThrow({ where: { id: user.user.id }, select: { role: true } })).role, "user");
   } finally {
     await centralDb.user.deleteMany({ where: { id: { in: ids } } });

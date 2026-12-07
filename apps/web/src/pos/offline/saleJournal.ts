@@ -1,7 +1,8 @@
 import { hasPendingCashClose } from "../../features/cash/pendingCashClose";
 import type { AccountOperation, OfflineInventory, SettlementOperation } from "../serverAccountClient";
-import { draftStoreName, openDatabase, scopeKey, type Scope } from "./accountJournal";
+import { checkForeignTablePending, draftStoreName, openDatabase, scopeKey, type Scope } from "./accountJournal";
 import type { Snapshot } from "./snapshot";
+import { offlineAccount } from "./safeAccount";
 
 export type OfflineSale = { userId: string; workspace: string; sequence: number; name: string; operatorName: string; occurredAt: string; productNames: Record<string, string>; account: AccountOperation; settlement: SettlementOperation; recipeVersions: { productId: string; recipeId: string | null; version: number | null }[]; originalRecipeVersions?: { productId: string; recipeId: string | null; version: number | null }[] };
 const SCALE = 1_000_000n;
@@ -78,8 +79,9 @@ export const saleJournal = {
       const key = JSON.stringify([scope.userId, scope.workspace]), tableKey = scopeKey(scope);
       const snapshotRequest = snapshots.get(key), draftRequest = drafts.get(tableKey), pendingRequest = sales.getAll(), operationRequest = operations.get(tableKey);
       let reason: Error | null = null;
-      operationRequest.onsuccess = () => {
+      operationRequest.onsuccess = () => checkForeignTablePending(tx, scope, (found) => {
         try {
+          if (found) throw new Error("Otra sesión tiene cambios pendientes en esta mesa. Sincronizalos antes de continuar.");
           const snapshot = snapshotRequest.result as Snapshot | undefined;
           if ((pendingRequest.result as OfflineSale[]).some((sale) => sale.workspace === scope.workspace && sale.userId !== scope.userId)) throw new Error("Hay cobros de otra sesión pendientes en esta PC. Sincronizalos antes de continuar.");
           if (!snapshot?.inventory?.cash) throw new Error("Necesitás una copia de una caja abierta para cobrar sin conexión.");
@@ -95,13 +97,13 @@ export const saleJournal = {
           if (!operator) throw new Error("El responsable no está en la copia local del equipo.");
           if (Date.now() < snapshot.savedAt) throw new Error("El reloj de esta PC es anterior a la última conexión. Ajustalo antes de cobrar.");
           const productNames = Object.fromEntries(account.items.map((line) => [line.productId, snapshot.products.find((product) => product.id === line.productId)?.name ?? "Producto no disponible"]));
-          const sale: OfflineSale = { userId: scope.userId, workspace: scope.workspace, sequence, name, operatorName: operator.name, occurredAt: new Date().toISOString(), productNames, account, settlement, recipeVersions: versions };
+          const sale: OfflineSale = { userId: scope.userId, workspace: scope.workspace, sequence, name, operatorName: operator.name, occurredAt: new Date().toISOString(), productNames, account: offlineAccount(account), settlement, recipeVersions: versions };
           snapshot.offlineSequence = sequence;
           Object.assign(current, { version: account.expectedVersion + 2, guests: 0, discount: 0, billRequested: false, operator: null, items: [] });
           const table = snapshot.floor.tables.find((entry) => entry.id === current.clientKey); if (table) table.hasAccount = false;
           snapshots.put(snapshot, key); sales.add(sale, settlement.id); if (expectedDraft !== null) drafts.delete(tableKey);
         } catch (error) { reason = error instanceof Error ? error : new Error("No se pudo registrar el cobro local."); tx.abort(); }
-      };
+      });
       tx.oncomplete = () => resolve(); tx.onabort = () => reject(reason ?? tx.error ?? new Error("No se pudo registrar el cobro local."));
     }); } finally { db.close(); }
   },

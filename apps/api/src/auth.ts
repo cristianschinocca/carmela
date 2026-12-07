@@ -21,6 +21,7 @@ export const auth = betterAuth({
   secret: config.authSecret,
   trustedOrigins,
   emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
+  session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24, cookieCache: { enabled: false } },
   plugins: [admin(), username({ displayUsername: false, immutableUsername: true, maxUsernameLength: 80, usernameValidator: (value) => /^[a-z0-9_-]+\.[a-z0-9_-]+$/i.test(value) })],
   databaseHooks: { session: { create: { before: async (session) => {
     const user = await centralDb.user.findUnique({ where: { id: session.userId }, select: { username: true } });
@@ -36,7 +37,7 @@ export const auth = betterAuth({
   } } } },
   // Las altas y bajas pasan por nuestras rutas, que también protegen la cafetería.
   // Better Auth mantiene sus métodos internos; estas rutas HTTP no se exponen.
-  disabledPaths: ["/update-user", "/admin/set-role", "/admin/update-user", "/admin/create-user", "/admin/remove-user", "/admin/set-user-password", "/admin/impersonate-user", "/admin/stop-impersonating", "/is-username-available"],
+  disabledPaths: ["/update-user", "/admin/set-role", "/admin/update-user", "/admin/create-user", "/admin/remove-user", "/admin/ban-user", "/admin/unban-user", "/admin/set-user-password", "/admin/impersonate-user", "/admin/stop-impersonating", "/is-username-available"],
   ...(process.env.NODE_ENV === "production" ? { advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } } } : {}),
   rateLimit: { enabled: true, storage: "database", window: 60, max: 60, customRules: { "/sign-in/email": { window: 60, max: 10 }, "/sign-in/username": { window: 60, max: 10 } } },
 });

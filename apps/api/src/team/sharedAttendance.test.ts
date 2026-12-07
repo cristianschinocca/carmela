@@ -5,7 +5,7 @@ import { centralDb } from "@mistro/db/central";
 import { SharedWorkspaceAccessError, withSharedWorkspace } from "../db/sharedWorkspace.js";
 import { hashPin, pinLookup } from "./employee.js";
 import { clockSharedEmployee, reconcileSharedClock } from "./sharedAttendance.js";
-import { verifySharedEmployeeCode } from "./sharedVerify.js";
+import { verifySharedEmployeeCode, verifySharedEmployeeCodes } from "./sharedVerify.js";
 
 after(() => centralDb.$disconnect());
 
@@ -30,6 +30,9 @@ test("fichaje compartido limita intentos y conserva reintentos por cafetería", 
   const cancelled = randomUUID();
   assert.equal((await reconcileSharedClock(centralDb, "clock-user", "clock-a", cancelled)).status, "cancelled");
   assert.equal((await clockSharedEmployee(centralDb, "clock-user", "clock-a", { id: cancelled, pin: "1937" })).status, "cancelled");
+  assert.equal((await verifySharedEmployeeCodes(centralDb, "clock-user", "clock-a", Array.from({ length: 4 }, () => ({ employeeId: randomUUID(), pin: "0000" })))).status, "invalid");
+  assert.equal((await verifySharedEmployeeCode(centralDb, "clock-user", "clock-a", employeeA, "0000")).status, "blocked");
+  await a((tx) => tx.sharedAttendanceGuard.deleteMany({ where: { workspaceId: "clock-a" } }));
   for (let i = 0; i < 2; i++) assert.equal((await verifySharedEmployeeCode(centralDb, "clock-user", "clock-a", employeeA, "0000")).status, "invalid");
   for (let i = 0; i < 2; i++) assert.equal((await clockSharedEmployee(centralDb, "clock-user", "clock-a", { id: randomUUID(), pin: "0000" })).status, "invalid");
   assert.equal((await clockSharedEmployee(centralDb, "clock-user", "clock-a", { id: randomUUID(), pin: "0000" })).status, "blocked");

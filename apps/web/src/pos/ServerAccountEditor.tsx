@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateWorkspaceViews } from "../features/cache/workspaceCache";
+import { protectSessionChange } from "../features/auth/sessionTabs";
 import { useEffect, useRef, useState } from "react";
 import { X, KeyRound, Check, Minus, Plus, UsersRound, ChevronDown, UserRound } from "lucide-react";
 import { PendingAccountReview } from "./PendingAccountReview";
@@ -90,6 +91,19 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
   const employee = employees.find((person) => person.id === operatorId);
   const changed = guests !== account.guests || discount !== account.discount || billRequested !== account.billRequested || JSON.stringify(items) !== JSON.stringify(account.items);
   const subtotal = items.reduce((sum, item) => sum + item.quantity * (item.unitPrice - item.unitDiscount), 0);
+  useEffect(() => protectSessionChange(async () => {
+    if (lock.current) throw new Error("Esperá a que termine la operación de la mesa y volvé a intentar.");
+    if (!verified || !changed || (saved && !editingDraft) || (!items.length && !account.items.length && !discount && !billRequested)) return;
+    if (!journalReady || !employee) throw new Error("No se pudo preparar el borrador de la mesa.");
+    const operation: AccountOperation = {
+      id: pendingOperation?.id ?? crypto.randomUUID(), tableId: account.id,
+      expectedVersion: pendingOperation?.expectedVersion ?? account.version,
+      guests, discount, billRequested, operatorId: employee.id,
+      items: items.map(({ id, productId, quantity, unitPrice, unitDiscount, note }) => ({ id, productId, quantity, unitPrice, unitDiscount, note })),
+    };
+    const stored = await accountDraft.save({ userId, workspace, tableId: account.id }, operation, draft);
+    setDraft(stored);
+  }));
   useEffect(() => { const previous = document.activeElement as HTMLElement | null; modal.current?.focus(); return () => previous?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.repeat && !lock.current) { event.preventDefault(); if (commandPinOpen) { setCommandPinOpen(false); setPin(""); setError(""); } else if (nextOperatorId) { setNextOperatorId(null); setNextPin(""); setError(""); } else if (operatorMenuOpen) setOperatorMenuOpen(false); else if (transferLine !== undefined) setTransferLine(undefined); else if (editingLine) setEditingLine(null); else if (confirmingPayment) setConfirmingPayment(false); else if (guestsOpen) setGuestsOpen(false); else if (confirmExit) save(); else if (settledTotal !== null) onSaved(); else if (!verified && entryStep === "covers") setEntryStep("employee"); else if (!verified && entryStep === "pin" && !account.operator) setEntryStep("covers"); else close(true); } };

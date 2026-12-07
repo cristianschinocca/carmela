@@ -57,10 +57,11 @@ export function SuperadminPage({ currentUser }: { currentUser: SessionUser }) {
     setError("");
     setNotice("");
     try {
-      const result = user.banned
-        ? await authClient.admin.unbanUser({ userId: user.id })
-        : await authClient.admin.banUser({ userId: user.id, banReason: "Acceso desactivado por administración" });
-      if (result.error) {
+      const response = await fetch(`/api/admin/accounts/${encodeURIComponent(user.id)}/access`, {
+        method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ paused: !user.banned }),
+      });
+      if (!response.ok) {
         setError("No se pudo cambiar el acceso de esta cuenta.");
         return;
       }

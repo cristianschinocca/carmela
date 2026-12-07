@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { trackUnsavedContext } from "../../features/auth/unsavedForms";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Clock3,
@@ -267,7 +268,9 @@ function MemberEditor({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [setup, setSetup] = useState<"schedule" | "rate" | null>(null);
-  const updateDraft = (next: TeamMember) => { setError(""); setDraft(next); };
+  const dirty = useRef(false);
+  useEffect(() => trackUnsavedContext(() => dirty.current), []);
+  const updateDraft = (next: TeamMember) => { dirty.current = true; setError(""); setDraft(next); };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;

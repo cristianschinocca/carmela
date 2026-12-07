@@ -60,8 +60,10 @@ app.get("/api/workspaces/:id/check", async (request, response, next) => {
   } catch (error) { return next(error); }
 });
 
-app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
-  console.error("Error en la API", error);
+app.use((error: unknown, request: express.Request, response: express.Response, _next: express.NextFunction) => {
+  // Los errores del equipo y POS pueden contener argumentos con códigos de empleados.
+  if (/^\/api\/workspaces\/[^/]+\/(team|pos)(?:\/|\?|$)/.test(request.originalUrl)) console.error("Error en la API de equipo o POS");
+  else console.error("Error en la API", error);
   response.status(500).json({ error: "Error interno" });
 });
 

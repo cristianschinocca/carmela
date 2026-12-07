@@ -1,10 +1,36 @@
 import type { AccountOperation } from "../serverAccountClient";
+import { offlineAccount } from "./safeAccount";
 
 const databaseName = "mistro-pos-journal";
 const storeName = "account-operations";
 export const draftStoreName = "account-drafts";
 export type Scope = { userId: string; workspace: string; tableId: string };
 export const scopeKey = ({ userId, workspace, tableId }: Scope) => JSON.stringify([userId, workspace, tableId]);
+
+/** La comprobación se ejecuta dentro de la transacción que guarda la operación. */
+export function checkForeignTablePending(tx: IDBTransaction, scope: Scope, done: (found: boolean) => void) {
+  let remaining = 3, found = false;
+  for (const name of [storeName, draftStoreName]) {
+    const request = tx.objectStore(name).openKeyCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) { if (--remaining === 0) done(found); return; }
+      try {
+        const key: unknown = JSON.parse(String(cursor.key));
+        if (Array.isArray(key) && key.length === 3 && key[0] !== scope.userId && key[1] === scope.workspace && key[2] === scope.tableId) found = true;
+      } catch { /* Las claves desconocidas se conservan. */ }
+      cursor.continue();
+    };
+  }
+  const sales = tx.objectStore("offline-sales").openCursor();
+  sales.onsuccess = () => {
+    const cursor = sales.result;
+    if (!cursor) { if (--remaining === 0) done(found); return; }
+    const sale = cursor.value as { userId?: unknown; workspace?: unknown; account?: { tableId?: unknown } } | null;
+    if (sale && sale.userId !== scope.userId && sale.workspace === scope.workspace && sale.account?.tableId === scope.tableId) found = true;
+    cursor.continue();
+  };
+}
 
 export function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -26,13 +52,13 @@ async function update(scope: Scope, operation: string | null, action: "read" | "
   const db = await openDatabase();
   try {
     return await new Promise((resolve, reject) => {
-      const transaction = db.transaction(action === "queue" ? [storeName, draftStoreName] : [storeName], action === "read" ? "readonly" : "readwrite");
+      const transaction = db.transaction(action === "queue" ? [storeName, draftStoreName, "offline-sales"] : [storeName], action === "read" ? "readonly" : "readwrite");
       const store = transaction.objectStore(storeName);
       const key = scopeKey(scope);
       const request = store.get(key);
       let result: string | null = null;
       let reason: Error | null = null;
-      request.onsuccess = () => {
+      const apply = () => {
         result = typeof request.result === "string" ? request.result : null;
         if (action === "queue") {
           if (result !== null && result !== operation) { reason = new Error("Hay un guardado pendiente en esta mesa. Reintentá antes de hacer otros cambios."); transaction.abort(); return; }
@@ -45,6 +71,13 @@ async function update(scope: Scope, operation: string | null, action: "read" | "
           }
         }
         if (action === "remove" && result === operation) { store.delete(key); result = null; }
+      };
+      request.onsuccess = () => {
+        if (action !== "queue") return apply();
+        checkForeignTablePending(transaction, scope, (found) => {
+          if (found) { reason = new Error("Otra sesión tiene cambios pendientes en esta mesa. Sincronizalos antes de continuar."); transaction.abort(); return; }
+          apply();
+        });
       };
       transaction.oncomplete = () => resolve(result);
       transaction.onabort = () => reject(reason ?? transaction.error ?? new Error("No se pudo guardar la operación local."));
@@ -75,7 +108,7 @@ export const accountJournal = {
     } finally { db.close(); }
   },
   read: (scope: Scope) => update(scope, null, "read"),
-  queue: (scope: Scope, operation: AccountOperation) => update(scope, JSON.stringify(operation), "queue"),
+  queue: (scope: Scope, operation: AccountOperation) => update(scope, JSON.stringify(offlineAccount(operation)), "queue"),
   remove: (scope: Scope, serialized: string) => update(scope, serialized, "remove"),
   async migrateLegacy(scope: Scope, key: string) {
     const legacy = localStorage.getItem(key);

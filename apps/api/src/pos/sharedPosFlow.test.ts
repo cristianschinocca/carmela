@@ -56,6 +56,12 @@ test("flujo compartido integra equipo, catálogo, inventario, mesas y caja", { s
     assert.equal((await request("POST", "/team/employees/verify-code", { employeeId: employee.legacyId, pin: "1937" })).status, 204);
     const account = { id: randomUUID(), tableId, expectedVersion: 0, guests: 2, billRequested: false, discount: 100, operatorId: employee.id, items: [{ id: randomUUID(), productId: product.id, quantity: 2, unitPrice: 1000, unitDiscount: 0, note: "" }], employeePin: "1937" };
     await expect(await request("PUT", "/pos/accounts", account), 201);
+    const openAccounts = await expect<Array<{ id: string; operator: { id: string; name: string } | null; items: Array<{ productId: string; quantity: number }> }>>(await request("GET", "/pos/accounts"), 200);
+    const openAccount = openAccounts.find((entry) => entry.id === tableId);
+    assert.equal(openAccount?.operator?.id, employee.id);
+    assert.equal(openAccount?.operator?.name, "Ana");
+    assert.equal(openAccount?.items[0]?.productId, product.id);
+    assert.equal(openAccount?.items[0]?.quantity, 2);
     const sale = { id: randomUUID(), tableId, expectedVersion: 1, payment: "Efectivo", expectedShiftId: shift.shiftId, operatorId: employee.id, employeePin: "1937" };
     const settled = await expect<{ total: string; replayed: boolean }>(await request("POST", "/pos/settlements", sale), 201);
     assert.equal(settled.total, "1900");

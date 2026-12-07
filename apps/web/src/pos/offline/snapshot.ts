@@ -5,6 +5,21 @@ import { openDatabase } from "./accountJournal";
 
 export type Snapshot = { floor: RemoteFloor; accounts: ServerAccount[]; products: CatalogProduct[]; employees: ServerEmployee[]; inventory?: OfflineInventory | null; savedAt: number; offlineSequence?: number; reconciliationRequired?: boolean };
 const keyFor = (userId: string, workspace: string) => JSON.stringify([userId, workspace]);
+
+// Las respuestas de la API pueden incorporar campos; la copia solo necesita estos datos del equipo y las cuentas.
+function safeSnapshot(snapshot: Snapshot): Snapshot {
+  return {
+    floor: snapshot.floor, products: snapshot.products, inventory: snapshot.inventory, savedAt: snapshot.savedAt,
+    ...(snapshot.offlineSequence === undefined ? {} : { offlineSequence: snapshot.offlineSequence }),
+    ...(snapshot.reconciliationRequired === undefined ? {} : { reconciliationRequired: snapshot.reconciliationRequired }),
+    employees: snapshot.employees.map(({ id, legacyId, name, role, clockedIn }) => ({ id, legacyId, name, role, ...(clockedIn === undefined ? {} : { clockedIn }) })),
+    accounts: snapshot.accounts.map(({ id, clientKey, version, guests, discount, billRequested, operator, items }) => ({
+      id, clientKey, version, guests, discount, billRequested,
+      operator: operator && { id: operator.id, legacyId: operator.legacyId, name: operator.name, active: operator.active },
+      items: items.map(({ id: lineId, productId, productLegacyId, quantity, unitPrice, unitDiscount, note }) => ({ id: lineId, productId, productLegacyId, quantity, unitPrice, unitDiscount, note })),
+    })),
+  };
+}
 async function access(userId: string, workspace: string, value?: Snapshot): Promise<Snapshot | null> {
   const db = await openDatabase();
   try {
@@ -17,7 +32,7 @@ async function access(userId: string, workspace: string, value?: Snapshot): Prom
         const pending = tx.objectStore("offline-sales").getAll();
         pending.onsuccess = () => {
           if ((pending.result as { userId: string; workspace: string }[]).some((sale) => sale.userId === userId && sale.workspace === workspace)) { reason = new Error("Hay cobros pendientes; la copia local no se reemplazó."); tx.abort(); return; }
-          store.put(value, keyFor(userId, workspace));
+          store.put(safeSnapshot(value), keyFor(userId, workspace));
         };
       }
       else {

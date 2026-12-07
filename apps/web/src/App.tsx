@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "radix-ui";
@@ -26,6 +26,8 @@ import { ConnectedCashRegister } from "./features/cash/ConnectedCashRegister";
 import { LoginPage } from "./components/auth/LoginPage";
 import { authClient, isSuperadmin, type SessionUser } from "./features/auth/authClient";
 import { clearOfflineAccess, clearPendingSignOut, hasPendingSignOut, markPendingSignOut } from "./features/auth/offlineAccess";
+import { notifySessionChange, preserveSessionChanges, subscribeSessionChange } from "./features/auth/sessionTabs";
+import { hasUnsavedForms, trackUnsavedForms } from "./features/auth/unsavedForms";
 import { SuperadminLoginPage } from "./features/superadmin/SuperadminLoginPage";
 import { useDashboardTheme } from "./hooks/useDashboardTheme";
 import {
@@ -38,7 +40,7 @@ import { OverviewPage } from "./features/dashboard/OverviewPage";
 import { WorkspaceSidebar } from "./features/shell/WorkspaceSidebar";
 import { PublicMenuPage } from "./features/menu/PublicMenuPage";
 import { workspaceKey } from "./features/cache/workspaceCache";
-import type { CatalogWorkspace } from "./features/catalog/catalogClient";
+import { catalogClient, type CatalogWorkspace } from "./features/catalog/catalogClient";
 
 
 import { ServerCatalog, StockWorkspace, ServerTeamManager, ServerAttendanceManager, SalesReports, SuperadminPage, MenuAdminPage, SettingsPage, preloadSection } from "./features/shell/sectionModules";
@@ -49,6 +51,11 @@ export function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionBlocked, setSessionBlocked] = useState(false);
+  const [sessionChangeError, setSessionChangeError] = useState("");
+  const [unsavedFormsBlocked, setUnsavedFormsBlocked] = useState(false);
+  const sessionGeneration = useRef(0);
+  const preserving = useRef(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [products] = useState<Product[]>([]);
   const [stock, setStock] = useState<Stock>(loadStock);
@@ -73,6 +80,7 @@ export function App() {
   const [selected, setSelected] = useState<Product | null>(null);
   useEffect(() => {
     let active = true;
+    const generation = sessionGeneration.current;
     const finishSignOut = async () => {
       if (!hasPendingSignOut() || !navigator.onLine) return;
       try {
@@ -89,21 +97,78 @@ export function App() {
       let timeout: ReturnType<typeof setTimeout>;
       const sessionTimeout = new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("Tiempo de conexión agotado")), 5000); });
       void Promise.race([authClient.getSession(), sessionTimeout]).then(({ data }) => {
-        if (active) {
+        if (active && generation === sessionGeneration.current) {
           setSessionMember(data?.user ?? null);
           if (isSuperadmin(data?.user ?? null)) setPage("Superadmin");
           else if (data?.user?.username) setPage("Productos");
         }
       }).catch(() => {
-        if (active) setSessionMember(null);
+        if (active && generation === sessionGeneration.current) setSessionMember(null);
       }).finally(() => {
         clearTimeout(timeout);
-        if (active) setSessionLoading(false);
+        if (active && generation === sessionGeneration.current) setSessionLoading(false);
       });
     }
     window.addEventListener("online", finishSignOut);
     return () => { active = false; window.removeEventListener("online", finishSignOut); };
   }, []);
+  useEffect(() => sessionMember ? trackUnsavedForms() : undefined, [sessionMember?.id]);
+  const finishExternalSessionChange = async (discardForms = false) => {
+    if (preserving.current) return;
+    preserving.current = true;
+    setSessionChangeError("");
+    try {
+      await preserveSessionChanges();
+      if (!discardForms && hasUnsavedForms()) {
+        setUnsavedFormsBlocked(true);
+        return;
+      }
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      setSessionMember(null);
+      setOfflineMode(false);
+      setSessionLoading(false);
+      setProfileOpen(false); setSide(false); setCashOpen(false); setSettingsOpen(false); setSalesOpen(false);
+      setPage("Resumen");
+      setUnsavedFormsBlocked(false);
+      setSessionBlocked(false);
+    } catch {
+      setSessionChangeError("No se pudieron conservar los cambios de la mesa. Reintentá antes de cerrar esta pestaña.");
+    } finally { preserving.current = false; }
+  };
+  const resumePreviousSession = async () => {
+    if (preserving.current || !sessionMember || !navigator.onLine) {
+      setSessionChangeError("Necesitás conexión para verificar la cuenta anterior.");
+      return;
+    }
+    preserving.current = true;
+    setSessionChangeError("");
+    const generation = sessionGeneration.current;
+    try {
+      const result = await authClient.getSession();
+      if (generation !== sessionGeneration.current || result.error || result.data?.user?.id !== sessionMember.id) throw new Error();
+      if (result.data.user.role !== sessionMember.role || result.data.user.username !== sessionMember.username) throw new Error();
+      if (!isSuperadmin(sessionMember)) {
+        const previous = queryClient.getQueryData<CatalogWorkspace[]>(workspaceKey(sessionMember.id));
+        if (!previous) throw new Error();
+        const activeIds = (workspaces: CatalogWorkspace[]) => workspaces.filter((workspace) => workspace.status === "active").map((workspace) => workspace.id).sort().join("\u0000");
+        const current = await catalogClient.workspaces();
+        if (generation !== sessionGeneration.current || activeIds(previous) !== activeIds(current)) throw new Error();
+      }
+      setSessionMember(result.data.user);
+      setOfflineMode(false);
+      setSessionChangeError("");
+      setUnsavedFormsBlocked(false);
+      setSessionBlocked(false);
+    } catch { setSessionChangeError("Iniciá sesión con la cuenta anterior en otra pestaña y volvé a intentar."); }
+    finally { preserving.current = false; }
+  };
+  useEffect(() => subscribeSessionChange(() => {
+    sessionGeneration.current += 1;
+    setSessionBlocked(true);
+    void queryClient.cancelQueries();
+    void finishExternalSessionChange();
+  }), [queryClient]);
   useEffect(() => {
     if (sessionLoading || publicView) return;
     if (sessionMember && isSuperadmin(sessionMember) && !offlineMode && location.pathname !== "/superadmin") {
@@ -130,6 +195,8 @@ export function App() {
     setProfileOpen(false);
   };
   const login = (user: SessionUser, offline = false) => {
+    sessionGeneration.current += 1;
+    notifySessionChange();
     if (sessionMember?.id !== user.id) { void queryClient.cancelQueries(); queryClient.clear(); }
     setSessionMember(user);
     setOfflineMode(offline);
@@ -150,6 +217,8 @@ export function App() {
     await queryClient.cancelQueries();
     queryClient.clear();
     clearOfflineAccess();
+    sessionGeneration.current += 1;
+    notifySessionChange();
     setSessionMember(null);
     setOfflineMode(false);
     setProfileOpen(false);
@@ -412,6 +481,19 @@ export function App() {
           </motion.div>
         )}
       </AnimatePresence>
+      <Dialog.Root open={sessionBlocked}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[9999] bg-black" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[10000] w-[min(90vw,28rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-neutral-700 bg-neutral-900 p-6 text-neutral-100 shadow-xl" onEscapeKeyDown={(event) => event.preventDefault()} onPointerDownOutside={(event) => event.preventDefault()}>
+            <Dialog.Title className="text-base font-semibold">La sesión cambió en otra pestaña</Dialog.Title>
+            <Dialog.Description className="mt-2 text-sm text-neutral-300">{sessionChangeError || (unsavedFormsBlocked ? "Hay un formulario sin guardar. Iniciá sesión con la cuenta anterior en otra pestaña para recuperar la edición, o descartá los cambios." : "Estamos conservando los cambios de esta pestaña.")}</Dialog.Description>
+            {unsavedFormsBlocked ? <div className="mt-5 flex flex-wrap gap-2">
+              <button type="button" className="button primary" onClick={() => void resumePreviousSession()}>Verificar cuenta anterior</button>
+              <button type="button" className="button" onClick={() => void finishExternalSessionChange(true)}>Descartar cambios</button>
+            </div> : sessionChangeError && <button type="button" className="button mt-5" onClick={() => void finishExternalSessionChange()}>Reintentar</button>}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </>
   );
 }

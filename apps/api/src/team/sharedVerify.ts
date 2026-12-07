@@ -28,14 +28,14 @@ export async function verifySharedEmployeeCodes(db: typeof centralDb, userId: st
     const guard = await lockAttendanceGuard(tx, workspaceId, userId, now);
     if (guard.blocked_until && guard.blocked_until > now) return { status: "blocked" as const };
     const verified = new Map<string, string>();
-    let valid = true;
+    let failures = 0;
     for (const entry of entries) {
       const employee = await tx.sharedEmployee.findUnique({ where: { id: entry.employeeId }, select: { active: true, deletedAt: true, pinHash: true } });
       const matches = await verifyPin(entry.pin, employee?.pinHash);
-      if (!matches || !employee?.active || employee.deletedAt) valid = false;
+      if (!matches || !employee?.active || employee.deletedAt) failures++;
       else verified.set(entry.employeeId, employee.pinHash);
     }
-    if (!valid) return { status: await failAttendanceGuard(tx, workspaceId, guard, now) ? "blocked" as const : "invalid" as const };
+    if (failures) return { status: await failAttendanceGuard(tx, workspaceId, guard, now, failures) ? "blocked" as const : "invalid" as const };
     await resetAttendanceGuard(tx, workspaceId, guard, now);
     return { status: "valid" as const, verified };
   }, undefined, 15000);

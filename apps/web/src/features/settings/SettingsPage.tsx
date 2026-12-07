@@ -4,6 +4,7 @@ import { LoaderCircle, Save, Store } from "lucide-react";
 import { catalogClient } from "../catalog/catalogClient";
 import { CACHE_FRESH_MS } from "../cache/workspaceCache";
 import { OfflineTerminalSettings } from "./OfflineTerminalSettings";
+import { clearUnsavedForm } from "../auth/unsavedForms";
 
 type Settings = { name: string; address: string; hours: string; instagram: string; version: number };
 async function request(workspace: string, init?: RequestInit): Promise<Settings> {
@@ -25,11 +26,12 @@ function BusinessForm({ userId, workspace }: { userId: string; workspace: string
   const change = (field: keyof Omit<Settings, "version">, value: string) => { if (values) { setDraft({ ...values, [field]: value }); setMessage(""); setError(""); } };
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
     if (!values || busy) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const saved = await request(workspace, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) });
-      client.setQueryData(["business-settings", userId, workspace], saved); setDraft(null); setMessage("Cambios guardados.");
+      client.setQueryData(["business-settings", userId, workspace], saved); setDraft(null); clearUnsavedForm(form); setMessage("Cambios guardados.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar. Intentá nuevamente."); }
     finally { setBusy(false); }
   };
@@ -39,10 +41,12 @@ function BusinessForm({ userId, workspace }: { userId: string; workspace: string
       {query.isPending && <p role="status" className="mt-3 text-xs">Cargando datos…</p>}
       {query.isError && <p role="alert" className="mt-3 text-xs">No se pudieron cargar los datos. <button type="button" className="underline" onClick={() => void query.refetch()}>Reintentar</button></p>}
       {values && <form onSubmit={event => void save(event)} className="mt-4 grid gap-3">
+        <fieldset disabled={busy} className="grid gap-3">
         <label className="field">Nombre del local<input required maxLength={120} value={values.name} onChange={event => change("name", event.target.value)} /></label>
         <label className="field">Dirección<input maxLength={240} value={values.address} onChange={event => change("address", event.target.value)} placeholder="Ej. Av. Vélez Sarsfield 457" /></label>
         <label className="field">Horario de atención<input maxLength={500} value={values.hours} onChange={event => change("hours", event.target.value)} placeholder="Ej. Lunes a sábado, 8 a 20 h" /></label>
         <label className="field">Instagram<input maxLength={30} value={values.instagram} onChange={event => change("instagram", event.target.value)} placeholder="Ej. carmela.salumeria" /></label>
+        </fieldset>
         {error && <p role="alert" className="text-xs text-red-500">{error}</p>}{message && <p role="status" className="text-xs">{message}</p>}
         <button type="submit" className="button primary w-fit" disabled={busy || !draft}>{busy ? <LoaderCircle className="spinner" size={15}/> : <Save size={15}/>} {busy ? "Guardando…" : "Guardar cambios"}</button>
       </form>}

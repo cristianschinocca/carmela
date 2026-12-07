@@ -130,6 +130,23 @@ adminAccounts.put("/accounts/:userId", async (request, response, next) => {
   }
 });
 
+adminAccounts.patch("/accounts/:userId/access", async (request, response, next) => {
+  try {
+    if (!await isSuperadmin(request.headers.cookie)) return response.sendStatus(403);
+    if (typeof request.body?.paused !== "boolean") return response.sendStatus(400);
+    const paused = request.body.paused as boolean;
+    const changed = await centralDb.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: string; role: string | null }>>`SELECT id, role FROM "user" WHERE id = ${request.params.userId} FOR UPDATE`;
+      const user = rows[0];
+      if (!user || user.role?.split(",").includes("admin")) return false;
+      await tx.user.update({ where: { id: user.id }, data: { banned: paused, banReason: paused ? "Acceso desactivado por administración" : null, banExpires: null } });
+      if (paused) await tx.session.deleteMany({ where: { userId: user.id } });
+      return true;
+    });
+    return changed ? response.sendStatus(204) : response.sendStatus(404);
+  } catch (error) { return next(error); }
+});
+
 adminAccounts.delete("/accounts/:userId", async (request, response, next) => {
   try {
     const session = await auth.api.getSession({ headers: new Headers({ cookie: request.headers.cookie ?? "" }) });
