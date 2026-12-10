@@ -22,9 +22,11 @@ test("caja compartida mantiene saldos, idempotencia y aislamiento", { skip: proc
   assert.equal((await sharedCashOperation(centralDb, "cash-user-a", "cash-a", open)).replayed, true);
   assert.equal(await readSharedCash(centralDb, "cash-user-b", "cash-b"), null);
   const record = parseCashOperation({ id: randomUUID(), action: "record", shiftId: opened.shiftId, expectedVersion: 0, movementId: randomUUID(), movement: { kind: "gasto", direction: "out", amount: 1000, payment: "Efectivo", concept: "Compra", party: "", receipt: "" } })!;
+  if (record.action !== "record") throw new Error("Movimiento de prueba inválido.");
   const saved = await sharedCashOperation(centralDb, "cash-user-a", "cash-a", record);
   assert.equal(saved.version, 1);
   assert.equal((await readSharedCash(centralDb, "cash-user-a", "cash-a"))?.expectedAmount, "4000");
+  const otherShift = await sharedCashOperation(centralDb, "cash-user-b", "cash-b", parseCashOperation({ id: randomUUID(), action: "open", openingAmount: 2000 })!);
   const app = express(); app.use(express.json());
   const deps = { getSession: async (cookie: string | undefined) => cookie === "a" ? { user: { id: "cash-user-a" } } : cookie === "b" ? { user: { id: "cash-user-b" } } : null, allowedOrigin: (origin: string | undefined) => origin === "http://localhost:5174" };
   app.use("/:workspaceId/cash", createSharedCashRoutes(deps)); app.use("/:workspaceId/offline-terminal", createSharedTerminalRoutes(deps));
@@ -38,6 +40,13 @@ test("caja compartida mantiene saldos, idempotencia y aislamiento", { skip: proc
     assert.equal(((await current.json()) as { expectedAmount: string }).expectedAmount, "4000");
     const send = (path: string, body: unknown, origin = "http://localhost:5174") => fetch(`${base}${path}`, { method: "POST", headers: { cookie: "a", origin, "content-type": "application/json" }, body: JSON.stringify(body) });
     assert.equal((await send("/cash/operations", record, "http://evil.invalid")).status, 403);
+    const foreignCash = (workspace: string, body: unknown) => fetch(`http://127.0.0.1:${address.port}/${workspace}/cash/operations`, { method: "POST", headers: { cookie: "b", origin: "http://localhost:5174", "content-type": "application/json" }, body: JSON.stringify(body) });
+    assert.equal((await foreignCash("cash-a", { ...record, id: randomUUID() })).status, 404);
+    assert.equal((await foreignCash("cash-b", { ...record, id: randomUUID(), movementId: randomUUID() })).status, 409);
+    assert.equal((await foreignCash("cash-b", { id: randomUUID(), action: "void", shiftId: otherShift.shiftId, expectedVersion: 0, movementId: record.movementId, movementVersion: 0 })).status, 409);
+    assert.equal((await foreignCash("cash-b", { id: randomUUID(), action: "close", shiftId: opened.shiftId, expectedVersion: 1, countedAmount: 4000, differenceReason: "" })).status, 409);
+    assert.equal((await readSharedCash(centralDb, "cash-user-a", "cash-a"))?.expectedAmount, "4000");
+    assert.equal((await readSharedCash(centralDb, "cash-user-b", "cash-b"))?.expectedAmount, "2000");
     const replay = await send("/cash/operations", record); assert.equal(replay.status, 200); assert.equal(((await replay.json()) as { replayed: boolean }).replayed, true);
     const identity = { deviceId: randomUUID(), token: "a".repeat(64) };
     const registered = await send("/offline-terminal", identity); assert.equal(registered.status, 200);

@@ -31,6 +31,27 @@ test("equipo compartido protege PIN, fichaje y cafeterías", { skip: process.env
     assert.equal((await send("POST", "/employees", employee)).status, 409);
     const missingSequence = await fetch(`http://127.0.0.1:${address.port}/team-w-b/team/employees`, { method: "POST", headers: { cookie: "b", origin: "http://localhost:5174", "content-type": "application/json" }, body: JSON.stringify(employee) });
     assert.equal(missingSequence.status, 409);
+    await withSharedWorkspace(centralDb, "team-b", "team-w-b", ["owner"], (tx) => tx.sharedFloorImport.update({ where: { workspaceId: "team-w-b" }, data: { nextEmployeeLegacyId: 1n } }));
+    const otherBase = `http://127.0.0.1:${address.port}/team-w-b/team`;
+    const otherSend = (method: string, path: string, body?: unknown) => fetch(`${otherBase}${path}`, { method, headers: { cookie: "b", origin: "http://localhost:5174", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const otherCreated = await otherSend("POST", "/employees", { ...employee, name: "Otra persona", pin: "5731" });
+    assert.equal(otherCreated.status, 201);
+    const otherEmployee = await otherCreated.json() as { id: string; legacyId: number };
+    assert.equal(otherEmployee.legacyId, 1);
+    assert.equal(await centralDb.sharedEmployee.count({ where: { id: entries[0].id } }), 0);
+    await withSharedWorkspace(centralDb, "team-b", "team-w-b", ["owner"], async (tx) => {
+      assert.equal(await tx.sharedEmployee.findUnique({ where: { id: entries[0].id } }), null);
+      assert.equal((await tx.sharedEmployee.updateMany({ where: { id: entries[0].id }, data: { active: false } })).count, 0);
+    });
+    assert.equal((await otherSend("PUT", `/employees/${entries[0].id}`, { ...employee, name: "Alterado", version: 0 })).status, 409);
+    assert.equal((await otherSend("DELETE", `/employees/${entries[0].id}`, { version: 0 })).status, 409);
+    assert.equal((await otherSend("POST", "/employees/verify-code", { employeeId: otherEmployee.legacyId, pin: "1937" })).status, 400);
+    assert.equal((await otherSend("POST", "/attendance/clock", { id: randomUUID(), pin: "1937" })).status, 400);
+    assert.equal((await otherSend("POST", "/employees/verify-code", { employeeId: otherEmployee.legacyId, pin: "5731" })).status, 204);
+    const visible = await (await otherSend("GET", "/employees")).json() as Array<{ id: string }>;
+    assert.deepEqual(visible.map((item) => item.id), [otherEmployee.id]);
+    const original = await withSharedWorkspace(centralDb, "team-a", "team-w-a", ["owner"], (tx) => tx.sharedEmployee.findUniqueOrThrow({ where: { id: entries[0].id } }));
+    assert.equal(original.name, "Ana"); assert.equal(original.version, 0); assert.equal(original.clockedIn, false);
     const listing = await send("GET", "/employees"); const text = await listing.text();
     assert.equal(listing.status, 200); assert.equal(listing.headers.get("cache-control"), "no-store");
     assert.ok(!text.includes("1937") && !text.includes("pinHash") && !text.includes("pinLookup"));

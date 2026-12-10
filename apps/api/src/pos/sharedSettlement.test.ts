@@ -18,7 +18,7 @@ after(() => centralDb.$disconnect());
 test("cobra una sola vez y descuenta insumos y caja sin cruzar cafeterías", { skip: process.env.SHARED_POS_SETTLEMENT_TEST !== "1" }, async () => {
   const a = <T>(work: Parameters<typeof withSharedWorkspace<T>>[4]) => withSharedWorkspace(centralDb, "sale-user-a", "sale-a", ["owner"], work);
   const b = <T>(work: Parameters<typeof withSharedWorkspace<T>>[4]) => withSharedWorkspace(centralDb, "sale-user-b", "sale-b", ["owner"], work);
-  const employee = randomUUID(), other = randomUUID(), foreignEmployee = randomUUID(), sector = randomUUID(), category = randomUUID(), product = randomUUID(), ingredient = randomUUID(), recipe = randomUUID(), table = randomUUID(), shift = randomUUID();
+  const employee = randomUUID(), other = randomUUID(), foreignEmployee = randomUUID(), sector = randomUUID(), foreignSector = randomUUID(), foreignTable = randomUUID(), category = randomUUID(), product = randomUUID(), ingredient = randomUUID(), recipe = randomUUID(), table = randomUUID(), shift = randomUUID();
   const pinHash = await hashPin("1937");
   await a(async (tx) => {
     await tx.sharedFloorImport.create({ data: { workspaceId: "sale-a", sourceHash: "x".repeat(64) } });
@@ -41,8 +41,17 @@ test("cobra una sola vez y descuenta insumos y caja sin cruzar cafeterías", { s
     await tx.sharedInventoryImport.create({ data: { workspaceId: "sale-b", sourceHash: "x".repeat(64) } });
     await tx.sharedOperationsImport.create({ data: { workspaceId: "sale-b", sourceHash: "x".repeat(64) } });
     await tx.sharedEmployee.create({ data: { id: foreignEmployee, workspaceId: "sale-b", legacyId: 1, name: "Otro", role: "Mozo", pinHash } });
+    await tx.sharedFloorSector.create({ data: { id: foreignSector, workspaceId: "sale-b", name: "Salón" } });
+    await tx.sharedDiningTable.create({ data: { id: foreignTable, workspaceId: "sale-b", sectorId: foreignSector, number: 1, clientKey: "mesa-1" } });
     await tx.sharedCashShift.create({ data: { id: randomUUID(), workspaceId: "sale-b", openingAmount: 0, openedBy: "test" } });
   });
+  assert.equal(await centralDb.sharedDiningTable.count({ where: { id: table } }), 0, "Sin contexto no se deben exponer mesas compartidas.");
+  await b(async (tx) => {
+    assert.equal(await tx.sharedDiningTable.findUnique({ where: { id: table } }), null);
+    assert.equal((await tx.sharedDiningTable.updateMany({ where: { id: table }, data: { guests: 99 } })).count, 0);
+    assert.equal(await tx.sharedCatalogProduct.findUnique({ where: { id: product } }), null);
+  });
+  assert.equal((await a((tx) => tx.sharedDiningTable.findUniqueOrThrow({ where: { id: table } }))).guests, 2);
   const input = { id: randomUUID(), tableId: table, expectedVersion: 0, payment: "Efectivo" as const, expectedShiftId: shift };
   await assert.rejects(settleSharedTableWithPin(centralDb, "sale-user-b", "sale-a", input, employee, "1937"), SharedWorkspaceAccessError);
   await assert.rejects(settleSharedTableWithPin(centralDb, "sale-user-b", "sale-b", { ...input, expectedShiftId: undefined }, foreignEmployee, "1937"), (error) => error instanceof SettlementError && error.reason === "missing");
@@ -84,6 +93,22 @@ test("cobra una sola vez y descuenta insumos y caja sin cruzar cafeterías", { s
     const replay = await fetch(`${url}/settlements`, { method: "POST", headers: { cookie: "a", origin: "http://localhost:5174", "content-type": "application/json" }, body: JSON.stringify({ ...input, operatorId: employee, employeePin: "1937" }) });
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), { saleId: input.id, total: "1900", replayed: true });
+    const foreignUrl = `http://127.0.0.1:${address.port}/sale-b/pos`;
+    const postForeign = (path: string, method: string, body: unknown) => fetch(`${foreignUrl}${path}`, { method, headers: { cookie: "b", origin: "http://localhost:5174", "content-type": "application/json" }, body: JSON.stringify(body) });
+    const foreignAccounts = await fetch(`${foreignUrl}/accounts`, { headers: { cookie: "b" } });
+    assert.equal(foreignAccounts.status, 200);
+    assert.equal(((await foreignAccounts.json()) as Array<{ id: string }>).some((account) => account.id === table), false);
+    const foreignEdit = { id: randomUUID(), tableId: table, expectedVersion: 1, guests: 2, billRequested: false, discount: 0, operatorId: foreignEmployee, employeePin: "1937", items: [{ id: randomUUID(), productId: product, quantity: 1, unitPrice: 1000, unitDiscount: 0, note: "" }] };
+    assert.equal((await postForeign("/accounts", "PUT", foreignEdit)).status, 404);
+    assert.equal((await postForeign("/accounts", "PUT", { ...foreignEdit, id: randomUUID(), tableId: foreignTable, expectedVersion: 0 })).status, 409);
+    const ownTable = await b((tx) => tx.sharedDiningTable.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId: "sale-b", id: foreignTable } }, include: { items: true } }));
+    assert.equal(ownTable.version, 0);
+    assert.equal(ownTable.items.length, 0);
+    assert.equal((await postForeign("/settlements", "POST", { ...input, id: randomUUID(), expectedShiftId: undefined, operatorId: foreignEmployee, employeePin: "1937" })).status, 404);
+    const foreignReconcile = await postForeign("/settlements/reconcile", "POST", { id: input.id, tableId: table });
+    assert.deepEqual(await foreignReconcile.json(), { status: "cancelled" });
+    assert.equal(await b((tx) => tx.sharedSale.count()), 0);
+    assert.equal(await a((tx) => tx.sharedSale.count()), 1);
     const shiftResponse = await fetch(`http://127.0.0.1:${address.port}/sale-a/cash/current`, { headers: { cookie: "a" } });
     assert.equal(shiftResponse.status, 200);
     assert.equal(((await shiftResponse.json()) as { expectedAmount: string }).expectedAmount, "1900");

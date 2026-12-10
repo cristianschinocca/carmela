@@ -125,6 +125,8 @@ model Workspace {
   sharedSettlementAttempts SharedSettlementAttempt[]
   sharedOfflineTerminal SharedOfflineTerminal?
   sharedOperationsImport SharedOperationsImport?
+  sharedPrintSettings SharedPrintSettings?
+  sharedPrintJobs SharedPrintJob[]
 
   @@map("workspaces")
 }
@@ -616,4 +618,25 @@ model SharedBusinessSettings {
   instagram String @default("") @db.VarChar(30)
   version Int @default(1)
   @@map("shared_business_settings")
+}
+
+model SharedPrintSettings {
+  workspaceId String @id @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  enabled Boolean @default(false)
+  deviceActorId String? @map("device_actor_id")
+  deviceTokenHash String? @map("device_token_hash") @db.Char(64)
+  @@map("shared_print_settings")
+}
+
+model SharedPrintJob {
+  workspaceId String @map("workspace_id")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id String @db.Uuid
+  tableId String @map("table_id") @db.Uuid
+  payload Json
+  state String @default("pending") @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@id([workspaceId, id])
+  @@map("shared_print_jobs")
 }

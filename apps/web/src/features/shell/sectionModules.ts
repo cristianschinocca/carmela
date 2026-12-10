@@ -1,5 +1,8 @@
 import { lazy } from "react";
 
+const loadIntegrationsPage = () => import("../integrations/IntegrationsPage");
+export const IntegrationsPage = lazy(() => loadIntegrationsPage().then(module => ({ default: module.IntegrationsPage })));
+
 const loadServerCatalog = () => import("../catalog/ServerCatalog");
 export const ServerCatalog = lazy(() => loadServerCatalog().then(module => ({ default: module.ServerCatalog })));
 
@@ -25,6 +28,7 @@ const loadSettingsPage = () => import("../settings/SettingsPage");
 export const SettingsPage = lazy(() => loadSettingsPage().then(module => ({ default: module.SettingsPage })));
 
 const sections: Record<string, () => Promise<unknown>> = {
+  "Integraciones": loadIntegrationsPage,
   "Productos": loadServerCatalog,
   "Stock": loadStockWorkspace,
   "Equipo": loadServerTeamManager,

@@ -1,0 +1,8 @@
+Mistro - Prueba de impresion para Windows
+
+1. Instala la impresora y su controlador en Windows.
+2. Extrae todos los archivos del ZIP a una carpeta.
+3. Abre Abrir-Mistro.bat, selecciona la impresora e imprime una prueba.
+
+Esta version solo permite verificar la impresora. Todavia no recibe comandas del POS.
+La confirmacion indica que Windows acepto el trabajo, no que salio el papel.

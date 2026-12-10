@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { centralDb, type Prisma } from "@mistro/db/central";
 import { withSharedWorkspace } from "../db/sharedWorkspace.js";
 import { AccountError, type AccountChange } from "./account.js";
+import { enqueueAccountChanges } from "../printing/enqueueAccountChanges.js";
 
 /** El hash debe proceder de una verificación de PIN del servidor, no de la solicitud. */
 export async function saveSharedAccount(db: typeof centralDb, userId: string, workspaceId: string, input: AccountChange, verifiedPinHash: string) {
@@ -29,6 +30,7 @@ export async function saveSharedAccountInTransaction(tx: Prisma.TransactionClien
     }
     const productIds = [...new Set(input.items.map((item) => item.productId))];
     if (productIds.length && await tx.sharedCatalogProduct.count({ where: { id: { in: productIds } } }) !== productIds.length) throw new AccountError("product", "Un producto ya no existe en el catálogo.");
+    await enqueueAccountChanges(tx, workspaceId, input);
     await tx.sharedDiningTableItem.deleteMany({ where: { tableId: input.tableId } });
     if (input.items.length) await tx.sharedDiningTableItem.createMany({ data: input.items.map((item) => ({ ...item, workspaceId, tableId: input.tableId })) });
     const table = await tx.sharedDiningTable.update({ where: { id: input.tableId }, data: { guests: input.items.length ? input.guests : 0, billRequested: input.items.length ? input.billRequested : false, discount: input.items.length ? input.discount : 0, operatorId: input.items.length ? operatorId : null, version: { increment: 1 } } });

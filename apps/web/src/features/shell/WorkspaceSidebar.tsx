@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { motion } from "motion/react";
-import { Boxes, ChartNoAxesCombined, ChevronDown, Clock3, LayoutDashboard, LifeBuoy, LogOut, MessageSquareText, Moon, Package, QrCode, Settings, ShieldCheck, ShoppingBag, Sun, UsersRound } from "lucide-react";
+import { Boxes, ChartNoAxesCombined, ChevronDown, Clock3, LayoutDashboard, LifeBuoy, LogOut, MessageSquareText, Moon, Package, Plug, QrCode, Settings, ShieldCheck, ShoppingBag, Sun, UsersRound } from "lucide-react";
 import { isSuperadmin, type SessionUser } from "../auth/authClient";
 import { press } from "../../motion";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
@@ -14,6 +14,7 @@ const nav = [
   ["Menú digital", QrCode],
   ["Reportes", ChartNoAxesCombined],
   ["Equipo", UsersRound],
+  ["Integraciones", Plug],
 ] as const;
 
 type Props = {

@@ -9,6 +9,7 @@ import { accountJournal } from "./offline/accountJournal";
 import { saleJournal } from "./offline/saleJournal";
 import { posSnapshot } from "./offline/snapshot";
 import { money } from "../data";
+import { printTestTicket } from "./printTestTicket";
 import type { CatalogProduct } from "../features/catalog/catalogClient";
 import { catalogClient, type CatalogCategory } from "../features/catalog/catalogClient";
 import PosCatalog from "../components/pos/PosCatalog";
@@ -293,6 +294,7 @@ function ServerAccountEditorContent({ account, workspace, userId, name, employee
             onEditLine={(line, mode) => mode === "move" ? setTransferLine(line.id) : setEditingLine(line.id)} onChangeQuantity={(id, amount) => { const item = items.find((line) => line.id === id); if (!item) return; const quantity = item.quantity + amount; setBillRequested(false); if (quantity <= 0) { setItems((current) => current.filter((line) => line.id !== id)); setSelectedLine(null); const nextSubtotal = subtotal - item.quantity * (item.unitPrice - item.unitDiscount); setDiscount(Math.min(discount, Math.max(0, nextSubtotal))); } else if (quantity <= 10000) { update(id, { quantity }); const nextSubtotal = subtotal + amount * (item.unitPrice - item.unitDiscount); setDiscount(Math.min(discount, Math.max(0, nextSubtotal))); } }}
             allowMove={!offline && !changed && !!account.operator && (targets.length > 0 || canOpenCounter)} onMoveTable={() => setTransferLine(null)} onToggleBill={() => setBillRequested(!billRequested)} onClearTable={() => { setItems([]); setDiscount(0); setBillRequested(false); setSelectedLine(null); setConfirmClear(false); }}
             discountOpen={discountOpen} onDiscountOpenChange={setDiscountOpen} confirmClear={confirmClear} onConfirmClearChange={setConfirmClear} onDiscountChange={(value) => setDiscount(Math.max(0, Math.min(subtotal, value)))} subtotal={subtotal} discount={discount} total={Math.max(0, subtotal - discount)}
+            onPrintTest={() => { try { printTestTicket({ table: name, operator: employee?.name ?? "Sin asignar", items: ticketLines.map(({ line, product }) => ({ name: product.name, quantity: line.quantity, note: line.note })) }); } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo abrir la impresión."); } }}
             checkoutDisabled={busy || !account.operator || (!offline && changed) || !Number.isSafeInteger(subtotal)} onOpenPayment={() => { setError(""); setConfirmingPayment(true); }}
             saveAction={changed && (!offline || !account.operator) ? <p className="text-xs text-[var(--muted)]">Cerrá la cuenta para guardar los cambios antes de cobrar.</p> : undefined} />
           {lineBeingEdited && <ServerLineDialog line={lineBeingEdited} name={products.find((product) => product.id === lineBeingEdited.productId)?.name ?? "Producto no disponible"} canSplit={items.length < 500} onClose={() => setEditingLine(null)} onSave={(change, quantity) => {

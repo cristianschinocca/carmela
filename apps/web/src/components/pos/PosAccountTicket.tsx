@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
-import { ArrowRightLeft, BadgePercent, Check, Minus, MoveRight, Pencil, Plus, ReceiptText, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, BadgePercent, Check, Minus, MoveRight, Pencil, Plus, Printer, ReceiptText, Trash2, X } from "lucide-react";
 import { money, type Product } from "../../data";
 import { fadeUp } from "../../motion";
 import type { Line, Table } from "../../pos/floorModel";
@@ -29,12 +29,13 @@ type Props = {
   allowMove?: boolean;
   checkoutDisabled?: boolean;
   saveAction?: ReactNode;
+  onPrintTest?: () => void;
 };
 
 export default function PosAccountTicket({
   table, lines, selectedLineId, onSelectLine, onEditLine, onChangeQuantity,
   onMoveTable, onToggleBill, onClearTable, discountOpen, onDiscountOpenChange,
-  confirmClear, onConfirmClearChange, onDiscountChange, subtotal, discount, total, onOpenPayment, allowMove = true, checkoutDisabled = false, saveAction,
+  confirmClear, onConfirmClearChange, onDiscountChange, subtotal, discount, total, onOpenPayment, allowMove = true, checkoutDisabled = false, saveAction, onPrintTest,
 }: Props) {
   const itemCount = lines.reduce((sum, { line }) => sum + line.quantity, 0);
   const selectedLine = lines.find(({ line }) => line.id === selectedLineId)?.line;
@@ -75,6 +76,7 @@ export default function PosAccountTicket({
         <button type="button" aria-label={table.billRequested ? "Volver a consumo" : "Entregar cuenta"} title={table.billRequested ? "Volver a consumo" : "Entregar cuenta"} disabled={!itemCount} className={table.billRequested ? "active" : ""} onClick={onToggleBill}><ReceiptText size={17} /></button>
         <button type="button" aria-label="Vaciar mesa" title="Vaciar mesa" disabled={!lines.length} onClick={() => onConfirmClearChange(true)}><Trash2 size={16} /></button>
       </div>
+      {onPrintTest && <button type="button" className="button mt-2 w-full" disabled={!itemCount} onClick={onPrintTest}><Printer size={15} /> Imprimir comanda de prueba</button>}
       {confirmClear && <div className="ticket-clear-confirm" role="group" aria-label="Confirmar vaciado de mesa"><span>¿Vaciar esta mesa?</span><button type="button" onClick={() => onConfirmClearChange(false)}>Cancelar</button><button type="button" onClick={onClearTable}>Vaciar</button></div>}
       {discountOpen && <label id="ticket-discount" className="manual-discount">
         <span><strong>Descuento manual</strong><small>Importe en pesos</small></span>

@@ -43,7 +43,7 @@ import { workspaceKey } from "./features/cache/workspaceCache";
 import { catalogClient, type CatalogWorkspace } from "./features/catalog/catalogClient";
 
 
-import { ServerCatalog, StockWorkspace, ServerTeamManager, ServerAttendanceManager, SalesReports, SuperadminPage, MenuAdminPage, SettingsPage, preloadSection } from "./features/shell/sectionModules";
+import { IntegrationsPage, ServerCatalog, StockWorkspace, ServerTeamManager, ServerAttendanceManager, SalesReports, SuperadminPage, MenuAdminPage, SettingsPage, preloadSection } from "./features/shell/sectionModules";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -319,7 +319,7 @@ export function App() {
                     <Suspense fallback={<p role="status" className="px-4 py-6 text-xs text-[var(--muted)]">Cargando sección…</p>}>
                     {visiblePage !== "Punto de venta" && <div className="page-heading">
                       <div>
-                        {!["Resumen", "Productos", "Stock", "Fichaje", "Menú digital", "Reportes", "Equipo", "Superadmin"].includes(visiblePage) && <span className="eyebrow">CARMELA · TU OPERACIÓN</span>}
+                        {!["Resumen", "Productos", "Stock", "Fichaje", "Menú digital", "Reportes", "Equipo", "Superadmin", "Integraciones"].includes(visiblePage) && <span className="eyebrow">CARMELA · TU OPERACIÓN</span>}
                         <h1>{visiblePage === "Superadmin" ? "Administración" : visiblePage}</h1>
                         <p>
                           {visiblePage === "Resumen"
@@ -332,6 +332,8 @@ export function App() {
                                   ? "Mesas, consumos, descuentos y cobros en un solo lugar."
                                   : visiblePage === "Menú digital"
                                     ? "Vista previa y contenido del menú público."
+                                    : visiblePage === "Integraciones"
+                                      ? "Impresoras y herramientas para tu local."
                                     : visiblePage === "Equipo"
                                       ? "Personas, roles y accesos del equipo."
                                     : visiblePage === "Superadmin"
@@ -389,6 +391,8 @@ export function App() {
                       <MenuAdminPage userId={sessionMember.id} />
                     ) : visiblePage === "Reportes" ? (
                       <SalesReports products={products} userId={sessionMember!.id} />
+                    ) : visiblePage === "Integraciones" ? (
+                      <IntegrationsPage />
                     ) : visiblePage === "Equipo" ? (
                       <ServerTeamManager key={sessionMember!.id} userId={sessionMember!.id} />
                     ) : visiblePage === "Superadmin" && isSuperadmin(sessionMember) ? (

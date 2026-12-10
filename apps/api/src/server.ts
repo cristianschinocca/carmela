@@ -1,4 +1,5 @@
 import express from "express";
+import { createPrintAgentRoutes } from "./printing/routes.js";
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./auth.js";
 import { centralDb } from "@mistro/db/central";
@@ -25,6 +26,7 @@ app.all("/api/auth/*splat", requireAuthClientIp(process.env.NODE_ENV === "produc
 app.use(express.json({ limit: "100kb" }));
 app.use("/api/admin", adminAccounts);
 app.use("/api/public/menu", publicMenuRoutes());
+app.use("/api/print-agent", requireAuthClientIp(process.env.NODE_ENV === "production", config.authTrustedProxyIps), createPrintAgentRoutes());
 const sharedDeps = { getSession: (cookie: string | undefined) => auth.api.getSession({ headers: new Headers({ cookie: cookie ?? "" }) }), allowedOrigin: (origin: string | undefined) => isTrustedAdminOrigin(origin, config.frontendOrigin, process.env.NODE_ENV === "development") };
 const sharedRoutes = createSharedWorkspaceRoutes(sharedDeps);
 app.use("/api/workspaces/:workspaceId", workspaceStorageSelector(sharedDeps));
@@ -62,7 +64,7 @@ app.get("/api/workspaces/:id/check", async (request, response, next) => {
 
 app.use((error: unknown, request: express.Request, response: express.Response, _next: express.NextFunction) => {
   // Los errores del equipo y POS pueden contener argumentos con códigos de empleados.
-  if (/^\/api\/workspaces\/[^/]+\/(team|pos)(?:\/|\?|$)/.test(request.originalUrl)) console.error("Error en la API de equipo o POS");
+  if (/^\/api\/print-agent(?:\/|\?|$)/.test(request.originalUrl) || /^\/api\/workspaces\/[^/]+\/(team|pos|printing)(?:\/|\?|$)/.test(request.originalUrl)) console.error("Error en la API de equipo o POS");
   else console.error("Error en la API", error);
   response.status(500).json({ error: "Error interno" });
 });

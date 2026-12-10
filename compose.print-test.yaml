@@ -1,0 +1,8 @@
+# Uso exclusivo de desarrollo; no conecta ni publica el POS.
+services:
+  print-emulator:
+    image: ghcr.io/lezram/escpos-emulator@sha256:11fc115d004c9971b7cf499159a6c7af0a1b254f926d3761adda23c2f05bd363
+    profiles: [print-test]
+    ports:
+      - "127.0.0.1:19100:9100"
+      - "127.0.0.1:13010:3000"

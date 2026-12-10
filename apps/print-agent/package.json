@@ -5,7 +5,9 @@
   "scripts": {
     "build": "tsc --noEmit",
     "test": "node --import tsx --test src/*.test.ts",
-    "test-print": "tsx src/testPrint.ts"
+    "test-print": "tsx src/testPrint.ts",
+    "test-network-print": "tsx src/testNetworkPrint.ts",
+    "verify-emulator": "tsx src/verifyEmulator.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
